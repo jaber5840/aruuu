@@ -48,6 +48,7 @@ object GitHubUpdateChecker {
                 .url(LATEST_RELEASE_API)
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "Zoya-Assistant-Android")
+                .header("Cache-Control", "no-cache")
                 .build()
 
             client.newCall(request).execute().use { response ->
