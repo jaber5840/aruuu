@@ -58,21 +58,17 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -142,6 +138,12 @@ private enum class ZoyaTab {
     CHAT
 }
 
+private enum class ZoyaSubScreen {
+    NONE,
+    VOICE_ENGINE,
+    PERSONAL
+}
+
 private data class QuickToolAction(
     val label: String,
     val subtitle: String,
@@ -163,6 +165,9 @@ fun ZoyaScreen() {
     }
     var showApiKeyDialog by remember { mutableStateOf(apiKey.isEmpty()) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var showRulesDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+    var activeSubScreen by remember { mutableStateOf(ZoyaSubScreen.NONE) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult>(UpdateCheckResult.Idle) }
     var availableUpdateTag by remember { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
@@ -299,17 +304,9 @@ fun ZoyaScreen() {
                                 }
                             },
                             onTriggerCommand = { cmd -> sendCommandOrWake(cmd) },
-                            showMenu = showMenu,
-                            onToggleMenu = { showMenu = it },
-                            onOpenApiKey = { showApiKeyDialog = true },
-                            onOpenAccessibility = {
-                                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                context.startActivity(intent)
-                            },
+                            onOpenMenu = { showMenu = true },
                             onCheckUpdates = { triggerUpdateCheck() },
-                            availableUpdateTag = availableUpdateTag,
-                            onNavigateToChat = { currentTab = ZoyaTab.CHAT }
+                            availableUpdateTag = availableUpdateTag
                         )
 
                         ZoyaTab.TOOLS -> ToolsTabContent(
@@ -327,6 +324,8 @@ fun ZoyaScreen() {
                             currentEmotion = currentEmotion,
                             zoyaState = zoyaState,
                             onTestPrompt = { cmd -> sendCommandOrWake(cmd) },
+                            onOpenPersonal = { activeSubScreen = ZoyaSubScreen.PERSONAL },
+                            onOpenVoiceEngine = { activeSubScreen = ZoyaSubScreen.VOICE_ENGINE },
                             onOpenApiKey = { showApiKeyDialog = true },
                             onCheckUpdates = { triggerUpdateCheck() }
                         )
@@ -360,6 +359,44 @@ fun ZoyaScreen() {
                     onCenterMicClick = { handleCenterMicTap() }
                 )
             }
+        }
+
+        ZoyaSettingsDrawer(
+            visible = showMenu,
+            availableUpdateTag = availableUpdateTag,
+            onDismiss = { showMenu = false },
+            onOpenPersonal = { activeSubScreen = ZoyaSubScreen.PERSONAL },
+            onOpenVoiceEngine = { activeSubScreen = ZoyaSubScreen.VOICE_ENGINE },
+            onOpenAccessibility = {
+                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                context.startActivity(intent)
+            },
+            onOpenApiKey = { showApiKeyDialog = true },
+            onOpenAppUpdate = {
+                if (updateResult is UpdateCheckResult.Idle || updateResult is UpdateCheckResult.Error) {
+                    triggerUpdateCheck()
+                } else {
+                    showUpdateDialog = true
+                }
+            },
+            onOpenRules = { showRulesDialog = true },
+            onOpenLogs = { currentTab = ZoyaTab.CHAT },
+            onOpenAbout = { showAboutDialog = true }
+        )
+
+        when (activeSubScreen) {
+            ZoyaSubScreen.VOICE_ENGINE -> VoiceEngineScreen(
+                onBack = { activeSubScreen = ZoyaSubScreen.NONE }
+            )
+            ZoyaSubScreen.PERSONAL -> PersonalSettingsScreen(
+                initialApiKey = apiKey,
+                onApiKeySaved = { saved ->
+                    apiKey = saved.ifEmpty { buildConfigKey }
+                },
+                onBack = { activeSubScreen = ZoyaSubScreen.NONE }
+            )
+            ZoyaSubScreen.NONE -> {}
         }
     }
 
@@ -438,9 +475,9 @@ fun ZoyaScreen() {
     }
 
     if (showUpdateDialog) {
-        GitHubUpdateDialog(
+        AppUpdateCardDialog(
             result = updateResult,
-            onRetry = { triggerUpdateCheck() },
+            onCheckNow = { triggerUpdateCheck() },
             onOpenUrl = { url ->
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -448,6 +485,14 @@ fun ZoyaScreen() {
             },
             onDismiss = { showUpdateDialog = false }
         )
+    }
+
+    if (showRulesDialog) {
+        ZoyaRulesDialog(onDismiss = { showRulesDialog = false })
+    }
+
+    if (showAboutDialog) {
+        AboutZoyaDialog(onDismiss = { showAboutDialog = false })
     }
 }
 
@@ -460,14 +505,11 @@ private fun HomeTabContent(
     onPromptChange: (String) -> Unit,
     onSendPrompt: () -> Unit,
     onTriggerCommand: (String) -> Unit,
-    showMenu: Boolean,
-    onToggleMenu: (Boolean) -> Unit,
-    onOpenApiKey: () -> Unit,
-    onOpenAccessibility: () -> Unit,
+    onOpenMenu: () -> Unit,
     onCheckUpdates: () -> Unit,
-    availableUpdateTag: String?,
-    onNavigateToChat: () -> Unit
+    availableUpdateTag: String?
 ) {
+    val context = LocalContext.current
     val calendar = remember { Calendar.getInstance() }
     val dayNumber = remember { SimpleDateFormat("d", Locale.getDefault()).format(calendar.time) }
     val dayMonthText = remember { SimpleDateFormat("EEE, MMM", Locale.getDefault()).format(calendar.time) }
@@ -549,72 +591,24 @@ private fun HomeTabContent(
                     }
                 }
 
-                Box {
-                    Surface(
-                        color = ObsidianSurfaceVariant.copy(alpha = 0.8f),
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, HairlineBorder)
-                    ) {
-                        IconButton(
-                            onClick = { onToggleMenu(true) },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = "Settings",
-                                tint = PearlWhite
-                            )
-                        }
-                    }
-
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { onToggleMenu(false) },
-                    modifier = Modifier
-                        .background(ObsidianElevated)
-                        .border(1.dp, HairlineBorder, RoundedCornerShape(16.dp))
+                Surface(
+                    color = ObsidianSurfaceVariant.copy(alpha = 0.8f),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, HairlineBorder)
                 ) {
-                    DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Chat, null, tint = SkyGlowLight) },
-                        text = { Text("Logs & Chat", color = PearlWhite) },
-                        onClick = {
-                            onToggleMenu(false)
-                            onNavigateToChat()
-                        }
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Rounded.Key, null, tint = SkyGlowLight) },
-                        text = { Text("API Key Settings", color = PearlWhite) },
-                        onClick = {
-                            onToggleMenu(false)
-                            onOpenApiKey()
-                        }
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Rounded.AccessibilityNew, null, tint = SkyGlowLight) },
-                        text = { Text("Accessibility Auto-Click", color = PearlWhite) },
-                        onClick = {
-                            onToggleMenu(false)
-                            onOpenAccessibility()
-                        }
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Rounded.SystemUpdate, null, tint = SkyGlowLight) },
-                        text = {
-                            Text(
-                                text = if (availableUpdateTag != null) "Update Available ($availableUpdateTag)" else "Check for Updates",
-                                color = if (availableUpdateTag != null) EmeraldGlow else PearlWhite
-                            )
-                        },
-                        onClick = {
-                            onToggleMenu(false)
-                            onCheckUpdates()
-                        }
-                    )
+                    IconButton(
+                        onClick = onOpenMenu,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Settings",
+                            tint = PearlWhite
+                        )
+                    }
                 }
-            }
             }
         }
 
@@ -650,11 +644,22 @@ private fun HomeTabContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val localPrefs = remember(context) {
+                    context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
+                }
                 SoftClayPillButton(
                     label = "Gaane",
                     icon = Icons.Rounded.MusicNote,
                     modifier = Modifier.weight(1f),
-                    onClick = { onTriggerCommand("Zoya, play a relaxing song") }
+                    onClick = {
+                        val favSong = localPrefs.getString("favorite_song", "")?.trim().orEmpty()
+                        val musicApp = localPrefs.getString("preferred_music_app", "YT Music") ?: "YT Music"
+                        if (favSong.isNotEmpty()) {
+                            onTriggerCommand("Zoya, $musicApp par mera favourite gaana '$favSong' bajao")
+                        } else {
+                            onTriggerCommand("Zoya, play a relaxing song")
+                        }
+                    }
                 )
                 SoftClayPillButton(
                     label = "Creator",
@@ -1300,6 +1305,8 @@ private fun PersonaTabContent(
     currentEmotion: EmotionalTone,
     zoyaState: ZoyaState,
     onTestPrompt: (String) -> Unit,
+    onOpenPersonal: () -> Unit,
+    onOpenVoiceEngine: () -> Unit,
     onOpenApiKey: () -> Unit,
     onCheckUpdates: () -> Unit
 ) {
@@ -1369,6 +1376,26 @@ private fun PersonaTabContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SoftClayPillButton(
+                    label = "Personal",
+                    icon = Icons.Rounded.Person,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenPersonal
+                )
+                SoftClayPillButton(
+                    label = "Voice engine",
+                    icon = Icons.Rounded.GraphicEq,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenVoiceEngine
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SoftClayPillButton(
                     label = "API Key",
                     icon = Icons.Rounded.Key,
                     modifier = Modifier.weight(1f),
@@ -1383,159 +1410,6 @@ private fun PersonaTabContent(
             }
         }
     }
-}
-
-@Composable
-private fun GitHubUpdateDialog(
-    result: UpdateCheckResult,
-    onRetry: () -> Unit,
-    onOpenUrl: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        containerColor = ObsidianElevated,
-        titleContentColor = PearlWhite,
-        textContentColor = SilverMuted,
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(
-                    text = "App Updates",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = PearlWhite
-                )
-                Text(
-                    text = "Official Zoya Update Channel",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = SkyGlowLight
-                )
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Installed: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = PearlWhite
-                )
-
-                when (result) {
-                    UpdateCheckResult.Idle, UpdateCheckResult.Loading -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = SkyGlowLight,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Text(
-                                text = "Checking for updates...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = SilverMuted
-                            )
-                        }
-                    }
-
-                    is UpdateCheckResult.Success -> {
-                        val release = result.release
-                        Surface(
-                            color = ObsidianSurfaceVariant,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                if (release.isUpdateAvailable) EmeraldGlow.copy(alpha = 0.4f) else SkyGlowPrimary.copy(alpha = 0.25f)
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = if (release.isUpdateAvailable) {
-                                        "Update Available: ${release.tagName}"
-                                    } else {
-                                        "You are up to date (${release.tagName})"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (release.isUpdateAvailable) EmeraldGlow else SkyGlowLight
-                                )
-                                if (!release.publishedDate.isNullOrBlank()) {
-                                    Text(
-                                        text = "Published: ${release.publishedDate}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = SilverMuted
-                                    )
-                                }
-                                Text(
-                                    text = release.releaseNotes,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = PearlWhite.copy(alpha = 0.88f),
-                                    maxLines = 6,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    is UpdateCheckResult.NoReleases -> {
-                        Text(
-                            text = "You're on the latest version. No new updates published yet.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = SilverMuted
-                        )
-                    }
-
-                    is UpdateCheckResult.Error -> {
-                        Text(
-                            text = result.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = CrimsonSoft
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            when (result) {
-                is UpdateCheckResult.Success -> {
-                    val targetUrl = result.release.apkDownloadUrl ?: result.release.htmlUrl
-                    Button(
-                        onClick = { onOpenUrl(targetUrl) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SkyGlowPrimary,
-                            contentColor = PearlWhite
-                        )
-                    ) {
-                        Text(if (result.release.apkDownloadUrl != null) "Download Update" else "View Update")
-                    }
-                }
-
-                is UpdateCheckResult.NoReleases -> {
-                    TextButton(onClick = onRetry) {
-                        Text("Check Again", color = SkyGlowLight)
-                    }
-                }
-
-                is UpdateCheckResult.Error -> {
-                    TextButton(onClick = onRetry) {
-                        Text("Retry", color = SkyGlowLight)
-                    }
-                }
-
-                else -> {}
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = SilverMuted)
-            }
-        }
-    )
 }
 
 @Composable

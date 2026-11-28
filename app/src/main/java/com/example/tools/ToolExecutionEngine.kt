@@ -403,14 +403,41 @@ class ToolExecutionEngine(private val context: Context) {
     }
 
     private fun playMedia(query: String): String {
-        try {
-            val intent = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
-            intent.putExtra(android.app.SearchManager.QUERY, query)
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
+        val preferredApp = prefs.getString("preferred_music_app", "YT Music") ?: "YT Music"
+        val favoriteSong = prefs.getString("favorite_song", "")?.trim().orEmpty()
+        val effectiveQuery = if (query.isBlank() && favoriteSong.isNotEmpty()) favoriteSong else query
+
+        val packageName = when (preferredApp) {
+            "YT Music" -> "com.google.android.apps.youtube.music"
+            "Spotify" -> "com.spotify.music"
+            "YouTube" -> "com.google.android.youtube"
+            else -> null
+        }
+
+        if (packageName != null) {
+            try {
+                val targeted = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                    putExtra(android.app.SearchManager.QUERY, effectiveQuery)
+                    setPackage(packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(targeted)
+                return "Started playing '$effectiveQuery' on $preferredApp"
+            } catch (_: Exception) {
+                // Fallback to default media handler below
+            }
+        }
+
+        return try {
+            val intent = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                putExtra(android.app.SearchManager.QUERY, effectiveQuery)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             context.startActivity(intent)
-            return "Started playing media for query: $query"
+            "Started playing media for query: $effectiveQuery"
         } catch (e: Exception) {
-            return "Failed to play media (no suitable app found): \${e.message}"
+            "Failed to play media (no suitable app found): ${e.message}"
         }
     }
 

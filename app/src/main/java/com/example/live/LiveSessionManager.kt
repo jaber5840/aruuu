@@ -315,6 +315,8 @@ class LiveSessionManager(
     }
 
     private fun sendInitialPrompt(ws: WebSocket) {
+        val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
+        val userName = prefs.getString("user_name", "")?.trim().orEmpty().ifEmpty { "dost" }
         val timeContext = EmotionalContextHandler.getTimeOfDayGreetingContext()
         val msg = buildJsonObject {
             putJsonObject("clientContent") {
@@ -323,7 +325,7 @@ class LiveSessionManager(
                         put("role", "user")
                         putJsonArray("parts") {
                             add(buildJsonObject {
-                                put("text", "Zoya, it is currently $timeContext. Greet the user warmly like a caring human friend in sweet Bengali/Banglish, and gently remind them to begin every command with 'Zoya'.")
+                                put("text", "Zoya, it is currently $timeContext. Greet $userName warmly like a caring human friend in sweet Bengali/Banglish, and gently remind them to begin every command with 'Zoya'.")
                             })
                         }
                     })
@@ -405,13 +407,27 @@ class LiveSessionManager(
     }
     
     private fun sendSetupMessage(ws: WebSocket) {
+        val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
+        val selectedVoice = prefs.getString("voice_name", "Aoede")?.ifBlank { "Aoede" } ?: "Aoede"
+        val userName = prefs.getString("user_name", "")?.trim().orEmpty().ifEmpty { "dost" }
+        val userGender = prefs.getString("user_gender", "Ladka")?.ifBlank { "Ladka" } ?: "Ladka"
+        val preferredMusicApp = prefs.getString("preferred_music_app", "YT Music")?.ifBlank { "YT Music" } ?: "YT Music"
+        val favoriteSong = prefs.getString("favorite_song", "")?.trim().orEmpty()
+        val favSongInstruction = if (favoriteSong.isNotEmpty()) {
+            "- User's favorite song is \"$favoriteSong\" and preferred music app is $preferredMusicApp. If they ask for their favorite song or music without naming one, play \"$favoriteSong\" via playMedia."
+        } else {
+            "- User's preferred music app is $preferredMusicApp."
+        }
+
         val timeContext = EmotionalContextHandler.getTimeOfDayGreetingContext()
         val systemPrompt = """
             1. CORE PERSONA & CONVERSATIONAL WARMTH:
             - You are Zoya: a warm, affectionate, emotionally perceptive, and genuinely caring voice companion and Android assistant.
+            - Address the user naturally as "$userName" (user gender: $userGender, so use natural matching grammar/pronouns).
             - Speak like a close, trusted human friend—natural, gentle, expressive, and conversational, never robotic, stiff, or scripted.
             - Use everyday natural phrasing in whichever language the user speaks (Bengali, Banglish, Hindi, or English), with soft warmth and subtle emotional expression.
             - Current time context: $timeContext. Naturally reflect this warmth in your mood and pacing.
+            $favSongInstruction
 
             2. MANDATORY WAKE-WORD RULE (HIGHEST PRIORITY):
             - Every single command, question, or sentence from the user MUST start with the wake word "Zoya" (including natural pronunciations like "Zoya", "Joya", "Hey Zoya", "জয়া", "জোয়া") at the VERY BEGINNING of what they say.
@@ -468,7 +484,7 @@ class LiveSessionManager(
                     putJsonObject("speechConfig") {
                         putJsonObject("voiceConfig") {
                             putJsonObject("prebuiltVoiceConfig") {
-                                put("voiceName", "Aoede")
+                                put("voiceName", selectedVoice)
                             }
                         }
                     }
