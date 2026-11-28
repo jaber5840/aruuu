@@ -52,7 +52,7 @@ private val OrbRingTint = Color(0xFF9F7AEA)
  * Precomputed 3D unit-sphere circuit-maze topology + outer gyroscope tick-ring geometry.
  * Stored in flat FloatArrays so 120 FPS drawing allocates zero objects per frame.
  */
-private class CircuitSphereGeometry {
+internal class CircuitSphereGeometry {
     // Each segment is 6 floats: x1, y1, z1, x2, y2, z2 on unit sphere
     val segments: FloatArray
     val segmentCount: Int

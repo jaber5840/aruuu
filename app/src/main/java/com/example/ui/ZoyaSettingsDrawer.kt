@@ -32,8 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Chat
-import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
@@ -101,11 +99,10 @@ fun ZoyaSettingsDrawer(
     onDismiss: () -> Unit,
     onOpenPersonal: () -> Unit,
     onOpenVoiceEngine: () -> Unit,
-    onOpenAccessibility: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenApiKey: () -> Unit,
     onOpenAppUpdate: () -> Unit,
     onOpenRules: () -> Unit,
-    onOpenLogs: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -135,17 +132,26 @@ fun ZoyaSettingsDrawer(
                 }
             ),
             DrawerMenuItemData(
-                title = "Accessibility",
+                title = "Settings",
                 section = "TOP",
-                icon = Icons.Rounded.AccessibilityNew,
+                icon = Icons.Rounded.Settings,
                 onClick = {
                     onDismiss()
-                    onOpenAccessibility()
+                    onOpenSettings()
+                }
+            ),
+            DrawerMenuItemData(
+                title = "API Key",
+                section = "SYSTEM",
+                icon = Icons.Rounded.Key,
+                onClick = {
+                    onDismiss()
+                    onOpenApiKey()
                 }
             ),
             DrawerMenuItemData(
                 title = "App Update",
-                section = "SYSTEM",
+                section = "AUR",
                 icon = Icons.Rounded.SystemUpdate,
                 badge = availableUpdateTag,
                 onClick = {
@@ -155,29 +161,11 @@ fun ZoyaSettingsDrawer(
             ),
             DrawerMenuItemData(
                 title = "Zoya ke rules",
-                section = "SYSTEM",
+                section = "AUR",
                 icon = Icons.Rounded.VerifiedUser,
                 onClick = {
                     onDismiss()
                     onOpenRules()
-                }
-            ),
-            DrawerMenuItemData(
-                title = "Chat & Logs",
-                section = "SYSTEM",
-                icon = Icons.AutoMirrored.Rounded.Chat,
-                onClick = {
-                    onDismiss()
-                    onOpenLogs()
-                }
-            ),
-            DrawerMenuItemData(
-                title = "API Key",
-                section = "AUR",
-                icon = Icons.Rounded.Key,
-                onClick = {
-                    onDismiss()
-                    onOpenApiKey()
                 }
             ),
             DrawerMenuItemData(
@@ -711,3 +699,62 @@ fun AboutZoyaDialog(onDismiss: () -> Unit) {
         }
     }
 }
+
+@Composable
+fun FloatingOrbPermissionDialog(
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = Color.Transparent,
+            border = BorderStroke(
+                1.dp,
+                Brush.verticalGradient(
+                    listOf(PearlWhite.copy(alpha = 0.16f), PearlWhite.copy(alpha = 0.04f))
+                )
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Brush.verticalGradient(listOf(CardTopHighlight, DockSurface)))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = "Floating Siri Orb",
+                    tint = SkyGlowLight,
+                    modifier = Modifier.size(34.dp)
+                )
+                Text(
+                    text = "Floating Siri Orb",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = PearlWhite,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "App theke ber hole iPhone Siri-r moto Zoya Orb screen e dekhanor jonno 'Display over other apps' permission allow koro.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PearlWhite.copy(alpha = 0.88f),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                ) {
+                    SoftClayUpdateActionButton(label = "Baad me", onClick = onDismiss)
+                    SoftClayUpdateActionButton(label = "Allow karo", onClick = onAllow)
+                }
+            }
+        }
+    }
+}
+

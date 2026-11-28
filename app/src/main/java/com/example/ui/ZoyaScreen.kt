@@ -45,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarToday
@@ -66,7 +67,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -78,6 +78,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -101,12 +102,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.ZoyaForegroundService
 import com.example.live.EmotionalTone
 import com.example.live.ZoyaLanguage
 import com.example.live.ZoyaPersonality
 import com.example.live.ZoyaState
+import com.example.overlay.ZoyaOverlayManager
 import com.example.update.GitHubUpdateChecker
 import com.example.update.UpdateCheckResult
 import kotlinx.coroutines.launch
@@ -143,7 +148,9 @@ private enum class ZoyaTab {
 private enum class ZoyaSubScreen {
     NONE,
     VOICE_ENGINE,
-    PERSONAL
+    PERSONAL,
+    SETTINGS,
+    ALL_PERMISSIONS
 }
 
 private data class QuickToolAction(
@@ -169,6 +176,10 @@ fun ZoyaScreen() {
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
+    var showOverlayPermissionDialog by remember { mutableStateOf(false) }
+    var hasOverlayPermission by remember { mutableStateOf(ZoyaOverlayManager.canDrawOverlays(context)) }
+    var floatingOrbEnabled by remember { mutableStateOf(ZoyaOverlayManager.isFloatingOrbEnabled(context)) }
+    var permissionsSummary by remember { mutableStateOf(countGrantedPermissions(context)) }
     var activeSubScreen by remember { mutableStateOf(ZoyaSubScreen.NONE) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult>(UpdateCheckResult.Idle) }
     var availableUpdateTag by remember { mutableStateOf<String?>(null) }
@@ -178,6 +189,21 @@ fun ZoyaScreen() {
     var serviceStarted by remember { mutableStateOf(ZoyaForegroundService.activeService != null) }
     var promptDraft by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasOverlayPermission = ZoyaOverlayManager.canDrawOverlays(context)
+                floatingOrbEnabled = ZoyaOverlayManager.isFloatingOrbEnabled(context)
+                permissionsSummary = countGrantedPermissions(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     fun triggerUpdateCheck(autoShowOnlyIfAvailable: Boolean = false) {
         if (!autoShowOnlyIfAvailable) {
@@ -228,6 +254,13 @@ fun ZoyaScreen() {
             val intent = Intent(context, ZoyaForegroundService::class.java)
             ContextCompat.startForegroundService(context, intent)
             serviceStarted = true
+            if (!ZoyaOverlayManager.canDrawOverlays(context) &&
+                floatingOrbEnabled &&
+                !prefs.getBoolean("overlay_prompt_shown", false)
+            ) {
+                prefs.edit().putBoolean("overlay_prompt_shown", true).apply()
+                showOverlayPermissionDialog = true
+            }
         } else {
             permissionLauncher.launch(
                 arrayOf(
@@ -369,11 +402,7 @@ fun ZoyaScreen() {
             onDismiss = { showMenu = false },
             onOpenPersonal = { activeSubScreen = ZoyaSubScreen.PERSONAL },
             onOpenVoiceEngine = { activeSubScreen = ZoyaSubScreen.VOICE_ENGINE },
-            onOpenAccessibility = {
-                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                context.startActivity(intent)
-            },
+            onOpenSettings = { activeSubScreen = ZoyaSubScreen.SETTINGS },
             onOpenApiKey = { showApiKeyDialog = true },
             onOpenAppUpdate = {
                 if (updateResult is UpdateCheckResult.Idle || updateResult is UpdateCheckResult.Error) {
@@ -383,7 +412,6 @@ fun ZoyaScreen() {
                 }
             },
             onOpenRules = { showRulesDialog = true },
-            onOpenLogs = { currentTab = ZoyaTab.CHAT },
             onOpenAbout = { showAboutDialog = true }
         )
 
@@ -397,6 +425,37 @@ fun ZoyaScreen() {
                     apiKey = saved.ifEmpty { buildConfigKey }
                 },
                 onBack = { activeSubScreen = ZoyaSubScreen.NONE }
+            )
+            ZoyaSubScreen.SETTINGS -> ZoyaSettingsScreen(
+                floatingOrbEnabled = floatingOrbEnabled,
+                hasOverlayPermission = hasOverlayPermission,
+                permissionsSummary = permissionsSummary,
+                onToggleFloatingOrb = { next ->
+                    floatingOrbEnabled = next
+                    ZoyaOverlayManager.setFloatingOrbEnabled(context, next)
+                },
+                onRequestOverlayPermission = {
+                    ZoyaOverlayManager.openOverlayPermissionSettings(context)
+                },
+                onOpenPersonal = { activeSubScreen = ZoyaSubScreen.PERSONAL },
+                onOpenVoiceEngine = { activeSubScreen = ZoyaSubScreen.VOICE_ENGINE },
+                onOpenAllPermissions = { activeSubScreen = ZoyaSubScreen.ALL_PERMISSIONS },
+                onOpenApiKey = { showApiKeyDialog = true },
+                onOpenAppUpdate = {
+                    if (updateResult is UpdateCheckResult.Idle || updateResult is UpdateCheckResult.Error) {
+                        triggerUpdateCheck()
+                    } else {
+                        showUpdateDialog = true
+                    }
+                },
+                onBack = { activeSubScreen = ZoyaSubScreen.NONE }
+            )
+            ZoyaSubScreen.ALL_PERMISSIONS -> AllPermissionsScreen(
+                onBack = {
+                    permissionsSummary = countGrantedPermissions(context)
+                    hasOverlayPermission = ZoyaOverlayManager.canDrawOverlays(context)
+                    activeSubScreen = ZoyaSubScreen.SETTINGS
+                }
             )
             ZoyaSubScreen.NONE -> {}
         }
@@ -495,6 +554,16 @@ fun ZoyaScreen() {
 
     if (showAboutDialog) {
         AboutZoyaDialog(onDismiss = { showAboutDialog = false })
+    }
+
+    if (showOverlayPermissionDialog) {
+        FloatingOrbPermissionDialog(
+            onAllow = {
+                showOverlayPermissionDialog = false
+                ZoyaOverlayManager.openOverlayPermissionSettings(context)
+            },
+            onDismiss = { showOverlayPermissionDialog = false }
+        )
     }
 }
 
@@ -1217,7 +1286,7 @@ private fun ToolsTabContent(
             QuickToolAction("WhatsApp", "Send a quick message", "Zoya, open WhatsApp", Icons.AutoMirrored.Rounded.Chat),
             QuickToolAction("YouTube", "Search & watch videos", "Zoya, open YouTube", Icons.Rounded.PlayArrow),
             QuickToolAction("Torch", "Toggle camera flashlight", "Zoya, turn on torch", Icons.Rounded.FlashlightOn),
-            QuickToolAction("Volume", "Adjust media level", "Zoya, set volume to 70 percent", Icons.Rounded.VolumeUp),
+            QuickToolAction("Volume", "Adjust media level", "Zoya, set volume to 70 percent", Icons.AutoMirrored.Rounded.VolumeUp),
             QuickToolAction("Notifications", "Pull down shade", "Zoya, open notification panel", Icons.Rounded.NotificationsActive)
         )
     }

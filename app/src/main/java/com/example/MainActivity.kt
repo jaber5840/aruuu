@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import com.example.overlay.ZoyaOverlayManager
 import com.example.ui.ZoyaScreen
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +58,23 @@ class MainActivity : ComponentActivity() {
                     ZoyaScreen()
                 }
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ZoyaOverlayManager.onAppForegroundChanged(this, inForeground = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ZoyaOverlayManager.onAppForegroundChanged(this, inForeground = true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            ZoyaOverlayManager.onAppForegroundChanged(this, inForeground = false)
         }
     }
     

@@ -142,7 +142,7 @@ jobs:
           generate_release_notes: false
           body: |
             Zoya ${{ steps.app_version.outputs.tag }} Update
-            • Fast voice response aur smooth 120 FPS orb animation
-            • Personality modes aur multi-language support
-            • Improved stability aur UI polish
+            • Floating Siri-style 120 FPS orb outside the app
+            • Dedicated Settings & All Permission manager
+            • Fast voice response, personality modes & UI polish
           files: release-assets/Zoya-${{ steps.app_version.outputs.tag }}.apk

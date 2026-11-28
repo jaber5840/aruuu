@@ -820,7 +820,7 @@ fun PersonalSettingsScreen(
 }
 
 @Composable
-private fun SubScreenTopBar(
+internal fun SubScreenTopBar(
     title: String,
     onBack: () -> Unit,
     backTestTag: String,
@@ -882,7 +882,7 @@ private fun SubScreenTopBar(
 }
 
 @Composable
-private fun PersonalSectionCard(
+internal fun PersonalSectionCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -1007,7 +1007,7 @@ private fun RecessedInputBox(
 }
 
 @Composable
-private fun SelectableSoftChip(
+internal fun SelectableSoftChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit

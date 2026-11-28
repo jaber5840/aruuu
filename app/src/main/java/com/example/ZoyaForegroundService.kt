@@ -17,6 +17,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.example.live.LiveSessionManager
 import com.example.live.ZoyaState
+import com.example.overlay.ZoyaOverlayManager
 import com.example.tools.ToolExecutionEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -126,6 +127,7 @@ class ZoyaForegroundService : Service() {
                 liveSessionManager.zoyaState.collect { state ->
                     currentState = state
                     _stateFlow.value = state
+                    ZoyaOverlayManager.updateState(state)
                     onStateChange?.invoke(state)
                 }
             }
@@ -337,6 +339,7 @@ class ZoyaForegroundService : Service() {
         lastPlaybackActivityTime = 0L
         currentState = ZoyaState.IDLE
         _stateFlow.value = ZoyaState.IDLE
+        ZoyaOverlayManager.updateState(ZoyaState.IDLE)
         onStateChange?.invoke(currentState)
         audioOutputQueue.clear()
         try { audioRecord?.stop() } catch (e: Exception) {}
