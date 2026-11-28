@@ -625,7 +625,7 @@ fun PersonalSettingsScreen(
                                         .background(EmeraldGlow)
                                 )
                                 Text(
-                                    text = "Google AI Studio se free key lo: sign in karo, \"Create API key\" dabao, phir yahan paste karo. Ye \"AIza\" se shuru hoti hai.",
+                                    text = "Google AI Studio ('AIza...') ya Vertex Express ('AQ...') key yahan paste karo — dono chalega.",
                                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                                     color = PearlWhite.copy(alpha = 0.92f)
                                 )
@@ -695,7 +695,7 @@ fun PersonalSettingsScreen(
                                 apiKeyInput = it
                                 keyTestMessage = null
                             },
-                            placeholder = "AIza...",
+                            placeholder = "AIza... ya AQ...",
                             visualTransformation = if (hideKey) PasswordVisualTransformation() else VisualTransformation.None,
                             trailingIcon = {
                                 IconButton(

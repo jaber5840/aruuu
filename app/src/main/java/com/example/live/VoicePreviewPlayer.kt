@@ -23,11 +23,18 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -64,12 +71,17 @@ object VoicePreviewPlayer {
     private var activeSocket: WebSocket? = null
     private var activeTrack: AudioTrack? = null
     private var activeJob: Job? = null
+    private var activeTts: TextToSpeech? = null
 
     fun sanitizeApiKey(raw: String): String {
         return raw.trim()
             .removeSurrounding("\"")
             .removeSurrounding("'")
             .replace(Regex("\\s+"), "")
+    }
+
+    fun isVertexExpressKey(apiKey: String): Boolean {
+        return sanitizeApiKey(apiKey).startsWith("AQ.")
     }
 
     fun resolveApiKey(context: Context): String {
@@ -95,6 +107,11 @@ object VoicePreviewPlayer {
             activeTrack?.release()
         } catch (_: Exception) {}
         activeTrack = null
+        try {
+            activeTts?.stop()
+            activeTts?.shutdown()
+        } catch (_: Exception) {}
+        activeTts = null
     }
 
     fun previewVoice(
@@ -124,6 +141,42 @@ object VoicePreviewPlayer {
                 stopPreview()
                 CoroutineScope(Dispatchers.Main).launch { onError(msg) }
             }
+        }
+
+        if (isVertexExpressKey(apiKey)) {
+            var createdTts: TextToSpeech? = null
+            createdTts = TextToSpeech(context.applicationContext) { status ->
+                val engine = createdTts ?: activeTts
+                if (status == TextToSpeech.SUCCESS && engine != null) {
+                    engine.setLanguage(Locale("hi", "IN"))
+                    engine.setSpeechRate(1.0f)
+                    engine.setPitch(1.06f)
+                    engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {
+                            CoroutineScope(Dispatchers.Main).launch { onStarted() }
+                        }
+
+                        override fun onDone(utteranceId: String?) {
+                            finishOnce()
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            errorOnce("Voice preview error")
+                        }
+                    })
+                    engine.speak(
+                        "Namaste! Main Zoya hoon, aapki har baat sunne ke liye tayyar hoon.",
+                        TextToSpeech.QUEUE_FLUSH,
+                        Bundle(),
+                        UUID.randomUUID().toString()
+                    )
+                } else {
+                    errorOnce("Text-to-Speech available nahi hai")
+                }
+            }
+            activeTts = createdTts
+            return
         }
 
         try {
@@ -259,9 +312,7 @@ object VoicePreviewPlayer {
             return@withContext Result.failure(IllegalArgumentException("Pehle API key paste karo."))
         }
         if (cleaned.startsWith("AQ.")) {
-            return@withContext Result.failure(
-                IllegalArgumentException("Ye Vertex (AQ.) key hai — Google AI Studio se 'AIza...' wali key paste karo.")
-            )
+            return@withContext testVertexExpressKey(cleaned)
         }
         try {
             val req = Request.Builder()
@@ -294,5 +345,60 @@ object VoicePreviewPlayer {
         } catch (e: Exception) {
             Result.failure(IllegalStateException("Network error: ${e.localizedMessage ?: "Check internet"}"))
         }
+    }
+
+    private fun testVertexExpressKey(cleanedKey: String): Result<String> {
+        val modelsToTry = listOf("gemini-2.5-flash", "gemini-2.0-flash")
+        var lastResult: Result<String>? = null
+        val bodyJson = buildJsonObject {
+            putJsonArray("contents") {
+                add(buildJsonObject {
+                    put("role", "user")
+                    putJsonArray("parts") {
+                        add(buildJsonObject { put("text", "hi") })
+                    }
+                })
+            }
+            putJsonObject("generationConfig") {
+                put("maxOutputTokens", 8)
+            }
+        }.toString()
+
+        for (model in modelsToTry) {
+            try {
+                val req = Request.Builder()
+                    .url("https://aiplatform.googleapis.com/v1beta1/publishers/google/models/$model:generateContent")
+                    .header("x-goog-api-key", cleanedKey)
+                    .post(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        return Result.success("Vertex Express (AQ.) key bilkul sahi kaam kar rahi hai!")
+                    }
+                    val bodyStr = resp.body?.string().orEmpty()
+                    val apiMsg = try {
+                        json.parseToJsonElement(bodyStr)
+                            .jsonObject["error"]
+                            ?.jsonObject?.get("message")
+                            ?.jsonPrimitive?.content
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val reason = when (resp.code) {
+                        401 -> "AQ. key unauthorized hai (HTTP 401). Nayi valid key paste karo."
+                        403 -> "AQ. key blocked ya permission nahi hai (HTTP 403): ${apiMsg ?: "Vertex AI access check karo"}"
+                        400 -> "AQ. key format galat hai (HTTP 400): ${apiMsg ?: "Poori key copy karo"}"
+                        else -> "AQ. key test fail (HTTP ${resp.code})${if (!apiMsg.isNullOrBlank()) ": $apiMsg" else ""}"
+                    }
+                    lastResult = Result.failure(IllegalStateException(reason))
+                    if (resp.code == 401 || resp.code == 403) {
+                        return lastResult!!
+                    }
+                }
+            } catch (e: Exception) {
+                lastResult = Result.failure(IllegalStateException("Network error: ${e.localizedMessage ?: "Check internet"}"))
+            }
+        }
+        return lastResult ?: Result.failure(IllegalStateException("Vertex Express key verify nahi ho payi"))
     }
 }

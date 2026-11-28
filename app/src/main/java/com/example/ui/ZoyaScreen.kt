@@ -522,7 +522,7 @@ fun ZoyaScreen() {
                     TextField(
                         value = tempKey,
                         onValueChange = { tempKey = it },
-                        placeholder = { Text("AIza...") },
+                        placeholder = { Text("AIza... / AQ...") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         trailingIcon = {

@@ -70,7 +70,29 @@ class LiveSessionManager(
     private var isConnecting = false
 
     @Volatile
+    private var isExpressMode = false
+
+    @Volatile
     private var cachedSessionMemories: List<BrainMemory> = emptyList()
+
+    private val expressRunner by lazy {
+        VertexExpressSessionRunner(
+            context = context,
+            toolEngine = toolEngine,
+            zoyaState = _zoyaState,
+            onLogMessage = { addMessage(it) },
+            onEmotionDetected = { _emotionalTone.value = it }
+        )
+    }
+
+    private data class SessionPromptConfig(
+        val systemPrompt: String,
+        val personality: ZoyaPersonality,
+        val language: ZoyaLanguage,
+        val selectedVoice: String,
+        val silenceMs: Int,
+        val greetingInstruction: String
+    )
     
     // Tools definition
     private val toolsJson = buildJsonObject {
@@ -296,7 +318,7 @@ class LiveSessionManager(
     }
 
     fun startSession() {
-        if (webSocket != null || isConnecting) return
+        if (webSocket != null || isConnecting || isExpressMode) return
 
         val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
         val savedKey = VoicePreviewPlayer.sanitizeApiKey(prefs.getString("api_key", "") ?: "")
@@ -327,6 +349,24 @@ class LiveSessionManager(
 
             if (!isConnecting) return@launch
 
+            if (VoicePreviewPlayer.isVertexExpressKey(apiKey)) {
+                isConnecting = false
+                isExpressMode = true
+                val cfg = buildSessionPromptConfig(cachedSessionMemories)
+                Log.i("ZoyaDiagnostic", "Starting Vertex Express Mode session (AQ. key)...")
+                expressRunner.start(
+                    apiKey = apiKey,
+                    systemPrompt = cfg.systemPrompt,
+                    toolsJson = toolsJson,
+                    personality = cfg.personality,
+                    language = cfg.language,
+                    silenceMs = cfg.silenceMs.toLong(),
+                    greetingInstruction = cfg.greetingInstruction
+                )
+                return@launch
+            }
+
+            isExpressMode = false
             Log.i("ZoyaDiagnostic", "Connecting to Gemini Live API...")
             val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=$apiKey"
             val request = Request.Builder().url(url).build()
@@ -426,6 +466,10 @@ class LiveSessionManager(
 
     fun stopSession() {
         isConnecting = false
+        if (isExpressMode) {
+            isExpressMode = false
+            expressRunner.stop()
+        }
         webSocket?.close(1000, "User stopped")
         webSocket = null
         isSetupComplete = false
@@ -441,6 +485,10 @@ class LiveSessionManager(
     }
 
     fun sendTextMessage(text: String) {
+        if (isExpressMode) {
+            expressRunner.sendTextMessage(text)
+            return
+        }
         if (webSocket == null || !isSetupComplete || _zoyaState.value == ZoyaState.IDLE) return
         addMessage("You: $text")
         val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
@@ -466,6 +514,10 @@ class LiveSessionManager(
     }
     
     fun sendAudioData(pcmData: ShortArray, length: Int) {
+        if (isExpressMode) {
+            expressRunner.onAudioData(pcmData, length)
+            return
+        }
         val state = _zoyaState.value
         if (webSocket == null || !isSetupComplete || state == ZoyaState.IDLE || state == ZoyaState.SPEAKING || isAudioPlaybackBusy()) {
             return
@@ -494,6 +546,10 @@ class LiveSessionManager(
     }
 
     fun sendVideoFrame(jpegBytes: ByteArray) {
+        if (isExpressMode) {
+            expressRunner.onVideoFrame(jpegBytes)
+            return
+        }
         val state = _zoyaState.value
         if (webSocket == null || !isSetupComplete || state == ZoyaState.IDLE) return
         val base64Jpeg = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
@@ -510,7 +566,7 @@ class LiveSessionManager(
         webSocket?.send(inputMsg.toString())
     }
     
-    private fun sendSetupMessage(ws: WebSocket, brainMemories: List<BrainMemory> = emptyList()) {
+    private fun buildSessionPromptConfig(brainMemories: List<BrainMemory> = emptyList()): SessionPromptConfig {
         val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
         val selectedVoice = prefs.getString("voice_name", "Aoede")?.ifBlank { "Aoede" } ?: "Aoede"
         val userName = prefs.getString("user_name", "")?.trim().orEmpty()
@@ -642,6 +698,34 @@ class LiveSessionManager(
         """.trimIndent()
 
         val silenceMs = if (personality == ZoyaPersonality.PROFESSIONAL) 600 else 850
+        val callRef = if (userName.isNotEmpty() && personality != ZoyaPersonality.PROFESSIONAL) {
+            "$callName ($userName)"
+        } else {
+            callName
+        }
+        val greetingInstruction = when (personality) {
+            ZoyaPersonality.GIRLFRIEND ->
+                "Zoya, it is currently $timeContext. In ${language.label}, greet $callRef sweetly in 1 short sentence like a loving girlfriend calling them '$callName' and ask how you can help."
+            ZoyaPersonality.FRIENDLY ->
+                "Zoya, it is currently $timeContext. In ${language.label}, greet $callRef warmly in 1 short sentence like a best friend calling them '$callName' and ask what they need."
+            ZoyaPersonality.PROFESSIONAL ->
+                "Zoya, in ${language.label}, greet the user in one fast, crisp, clear sentence calling them '$callName' and ask how to assist. Keep it direct without extra emotion."
+        }
+        return SessionPromptConfig(
+            systemPrompt = systemPrompt,
+            personality = personality,
+            language = language,
+            selectedVoice = selectedVoice,
+            silenceMs = silenceMs,
+            greetingInstruction = greetingInstruction
+        )
+    }
+
+    private fun sendSetupMessage(ws: WebSocket, brainMemories: List<BrainMemory> = emptyList()) {
+        val cfg = buildSessionPromptConfig(brainMemories)
+        val selectedVoice = cfg.selectedVoice
+        val silenceMs = cfg.silenceMs
+        val systemPrompt = cfg.systemPrompt
 
         val setupMsg = buildJsonObject {
             putJsonObject("setup") {
