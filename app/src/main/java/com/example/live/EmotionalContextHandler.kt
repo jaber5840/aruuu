@@ -2,6 +2,71 @@ package com.example.live
 
 import java.util.Calendar
 
+enum class ZoyaPersonality(
+    val key: String,
+    val label: String,
+    val callName: String,
+    val description: String
+) {
+    GIRLFRIEND(
+        key = "Girlfriend",
+        label = "Girlfriend",
+        callName = "Baby",
+        description = "Sweet, caring & affectionate"
+    ),
+    FRIENDLY(
+        key = "Friendly",
+        label = "Friendly",
+        callName = "Dost",
+        description = "Warm, natural & supportive"
+    ),
+    PROFESSIONAL(
+        key = "Professional",
+        label = "Professional",
+        callName = "Boss",
+        description = "Fast, crisp & clear, zyada emotional nahi"
+    );
+
+    companion object {
+        fun fromKey(key: String?): ZoyaPersonality {
+            return entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: FRIENDLY
+        }
+    }
+}
+
+enum class ZoyaLanguage(
+    val key: String,
+    val label: String,
+    val promptInstruction: String
+) {
+    BANGLA(
+        key = "Bangla",
+        label = "Bangla",
+        promptInstruction = "Always reply in natural, fluent Bengali (Bangla)."
+    ),
+    HINDI(
+        key = "Hindi",
+        label = "Hindi",
+        promptInstruction = "Always reply in natural, fluent Hindi."
+    ),
+    BANGLISH(
+        key = "Banglish",
+        label = "Banglish",
+        promptInstruction = "Always reply in natural conversational Banglish (Bengali mixed with everyday English words in Roman script/pronunciation)."
+    ),
+    ENGLISH(
+        key = "English",
+        label = "English",
+        promptInstruction = "Always reply in clear, natural English."
+    );
+
+    companion object {
+        fun fromKey(key: String?): ZoyaLanguage {
+            return entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: BANGLISH
+        }
+    }
+}
+
 enum class EmotionalTone(val label: String) {
     NEUTRAL("Calm & Warm"),
     HAPPY("Happy & Upbeat"),
@@ -75,9 +140,17 @@ object EmotionalContextHandler {
         }
     }
 
-    fun enrichTextTurnWithEmotionalContext(userText: String, detectedTone: EmotionalTone): String {
+    fun enrichTextTurnWithEmotionalContext(
+        userText: String,
+        detectedTone: EmotionalTone,
+        personality: ZoyaPersonality = ZoyaPersonality.FRIENDLY,
+        language: ZoyaLanguage = ZoyaLanguage.BANGLISH
+    ): String {
+        if (personality == ZoyaPersonality.PROFESSIONAL) {
+            return "[Personality=PROFESSIONAL; CallUser=Boss; Language=${language.label}: Speak fast, clearly, directly, and concisely with minimal emotion.]\n$userText"
+        }
         val timeContext = getTimeOfDayGreetingContext()
         val strategy = getEmpatheticResponseStrategy(detectedTone)
-        return "[Emotional Context: User tone=${detectedTone.name}; Time=$timeContext; $strategy]\n$userText"
+        return "[Personality=${personality.label}; CallUser=${personality.callName}; Language=${language.label}; Emotional Context: User tone=${detectedTone.name}; Time=$timeContext; $strategy]\n$userText"
     }
 }

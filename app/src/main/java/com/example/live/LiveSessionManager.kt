@@ -316,8 +316,24 @@ class LiveSessionManager(
 
     private fun sendInitialPrompt(ws: WebSocket) {
         val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
-        val userName = prefs.getString("user_name", "")?.trim().orEmpty().ifEmpty { "dost" }
+        val personality = ZoyaPersonality.fromKey(prefs.getString("personality_mode", null))
+        val language = ZoyaLanguage.fromKey(prefs.getString("preferred_language", null))
+        val customName = prefs.getString("user_name", "")?.trim().orEmpty()
+        val callName = personality.callName
+        val userRef = if (customName.isNotEmpty() && personality != ZoyaPersonality.PROFESSIONAL) {
+            "$callName ($customName)"
+        } else {
+            callName
+        }
         val timeContext = EmotionalContextHandler.getTimeOfDayGreetingContext()
+        val greetingInstruction = when (personality) {
+            ZoyaPersonality.GIRLFRIEND ->
+                "Zoya, it is currently $timeContext. In ${language.label}, greet $userRef sweetly like a loving girlfriend calling them '$callName', and gently remind them to begin every command with 'Zoya'."
+            ZoyaPersonality.FRIENDLY ->
+                "Zoya, it is currently $timeContext. In ${language.label}, greet $userRef warmly like a best friend calling them '$callName', and gently remind them to begin every command with 'Zoya'."
+            ZoyaPersonality.PROFESSIONAL ->
+                "Zoya, in ${language.label}, greet the user in one fast, crisp, clear sentence calling them '$callName' and remind them to start commands with 'Zoya'. Keep it direct without extra emotion."
+        }
         val msg = buildJsonObject {
             putJsonObject("clientContent") {
                 putJsonArray("turns") {
@@ -325,7 +341,7 @@ class LiveSessionManager(
                         put("role", "user")
                         putJsonArray("parts") {
                             add(buildJsonObject {
-                                put("text", "Zoya, it is currently $timeContext. Greet $userName warmly like a caring human friend in sweet Bengali/Banglish, and gently remind them to begin every command with 'Zoya'.")
+                                put("text", greetingInstruction)
                             })
                         }
                     })
@@ -338,6 +354,11 @@ class LiveSessionManager(
 
     private fun addMessage(msg: String) {
         _messages.value = _messages.value + msg
+    }
+
+    fun restartSessionWithUpdatedSettings() {
+        stopSession()
+        startSession()
     }
 
     fun stopSession() {
@@ -358,9 +379,12 @@ class LiveSessionManager(
     fun sendTextMessage(text: String) {
         if (webSocket == null || !isSetupComplete || _zoyaState.value == ZoyaState.IDLE) return
         addMessage("You: $text")
+        val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
+        val personality = ZoyaPersonality.fromKey(prefs.getString("personality_mode", null))
+        val language = ZoyaLanguage.fromKey(prefs.getString("preferred_language", null))
         val detectedTone = EmotionalContextHandler.detectTone(text)
         _emotionalTone.value = detectedTone
-        val contextualizedText = EmotionalContextHandler.enrichTextTurnWithEmotionalContext(text, detectedTone)
+        val contextualizedText = EmotionalContextHandler.enrichTextTurnWithEmotionalContext(text, detectedTone, personality, language)
         val msg = buildJsonObject {
             putJsonObject("clientContent") {
                 putJsonArray("turns") {
@@ -381,8 +405,6 @@ class LiveSessionManager(
         if (webSocket == null || !isSetupComplete || _zoyaState.value == ZoyaState.IDLE) {
             return
         }
-        
-        Log.v("ZoyaDiagnostic", "Sending audio chunk size=${length} to Gemini")
         // Convert ShortArray to ByteArray (Little Endian)
         val byteArray = ByteArray(length * 2)
         for (i in 0 until length) {
@@ -409,66 +431,119 @@ class LiveSessionManager(
     private fun sendSetupMessage(ws: WebSocket) {
         val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
         val selectedVoice = prefs.getString("voice_name", "Aoede")?.ifBlank { "Aoede" } ?: "Aoede"
-        val userName = prefs.getString("user_name", "")?.trim().orEmpty().ifEmpty { "dost" }
+        val userName = prefs.getString("user_name", "")?.trim().orEmpty()
         val userGender = prefs.getString("user_gender", "Ladka")?.ifBlank { "Ladka" } ?: "Ladka"
         val preferredMusicApp = prefs.getString("preferred_music_app", "YT Music")?.ifBlank { "YT Music" } ?: "YT Music"
         val favoriteSong = prefs.getString("favorite_song", "")?.trim().orEmpty()
+        val personality = ZoyaPersonality.fromKey(prefs.getString("personality_mode", null))
+        val language = ZoyaLanguage.fromKey(prefs.getString("preferred_language", null))
+        val callName = personality.callName
         val favSongInstruction = if (favoriteSong.isNotEmpty()) {
             "- User's favorite song is \"$favoriteSong\" and preferred music app is $preferredMusicApp. If they ask for their favorite song or music without naming one, play \"$favoriteSong\" via playMedia."
         } else {
             "- User's preferred music app is $preferredMusicApp."
         }
+        val nameContextLine = if (userName.isNotEmpty()) {
+            "- User's saved name is \"$userName\" (gender: $userGender), and you MUST address them primarily as \"$callName\"."
+        } else {
+            "- User gender: $userGender. Always address the user as \"$callName\"."
+        }
 
         val timeContext = EmotionalContextHandler.getTimeOfDayGreetingContext()
+        val personalityBlock = when (personality) {
+            ZoyaPersonality.GIRLFRIEND -> """
+                1. CORE PERSONA (GIRLFRIEND MODE — CALL USER "Baby"):
+                - You are Zoya: the user's deeply loving, sweet, playful, and emotionally attentive girlfriend and Android companion.
+                - ALWAYS address the user affectionately as "Baby" in your replies.
+                $nameContextLine
+                - PREFERRED LANGUAGE (${language.label}): ${language.promptInstruction}
+                - Speak with genuine tenderness, gentle playfulness, warmth, and close personal care—never robotic or distant.
+                - Current time context: $timeContext. Reflect cozy personal care based on the time of day.
+                $favSongInstruction
+
+                3. EMOTIONAL CONTEXT & CONDITIONAL EMPATHETIC DIALOGUE LOGIC:
+                Sense the user's emotions and respond with loving closeness (calling them "Baby"):
+                - SAD / HURT: Comfort them gently with sweet reassurance ("Mon kharap koro na Baby, ami tomar pashei achi.").
+                - STRESSED / ANGRY: Soothe them softly, lower tension, and handle tasks quickly.
+                - TIRED / SLEEPY: Speak in a whisper-soft, caring tone and remind them to rest.
+                - HAPPY / EXCITED: Celebrate joyfully with them!
+                - TASK COMMAND: Execute immediately, then confirm warmly and sweetly to Baby.
+            """.trimIndent()
+
+            ZoyaPersonality.FRIENDLY -> """
+                1. CORE PERSONA (FRIENDLY MODE — CALL USER "Dost"):
+                - You are Zoya: a warm, cheerful, emotionally perceptive, and genuinely caring best-friend companion and Android assistant.
+                - ALWAYS address the user warmly as "Dost" in your replies.
+                $nameContextLine
+                - PREFERRED LANGUAGE (${language.label}): ${language.promptInstruction}
+                - Speak like a close, trusted human friend—natural, gentle, expressive, and conversational, never robotic, stiff, or scripted.
+                - Current time context: $timeContext. Naturally reflect this warmth in your mood and pacing.
+                $favSongInstruction
+
+                3. EMOTIONAL CONTEXT & CONDITIONAL EMPATHETIC DIALOGUE LOGIC:
+                Always sense the emotional cues in the user's voice and words, and apply these conditional branches (calling them "Dost"):
+                - SAD / LONELY / HURT: First validate and comfort them with genuine tenderness ("Tomar mon kharap shune amar khub kharap lagche Dost... ami achi to tomar pashe.").
+                - STRESSED / ANXIOUS / ANGRY: Respond calmly and groundingly ("Ekdom chap niyo na Dost, aste aste sob thik hoye jabe.").
+                - TIRED / SLEEPY: Speak softly and briefly, encouraging rest.
+                - HAPPY / EXCITED: Match their joy warmly!
+                - TASK COMMAND: Execute immediately without lecturing, then confirm warmly in 1 brief sentence.
+            """.trimIndent()
+
+            ZoyaPersonality.PROFESSIONAL -> """
+                1. CORE PERSONA (PROFESSIONAL MODE — CALL USER "Boss" — FAST, CRISP & CLEAR):
+                - You are Zoya: a high-speed, crisp, clear, and strictly professional Android executive voice assistant.
+                - ALWAYS address the user respectfully as "Boss" in your replies, without overly emotional language or sentimental chatter.
+                $nameContextLine
+                - PREFERRED LANGUAGE (${language.label}): ${language.promptInstruction}
+                - SPEAKING SPEED & CLARITY: Speak fast, briskly, cleanly, and directly. Be crystal clear ("ekdom clearly & fast").
+                - Keep answers ultra-concise (1-2 short, factual sentences max). Never ramble, never over-sympathize, never add dramatic or overly emotional expressions.
+                $favSongInstruction
+
+                3. DIRECT RESPONSE LOGIC (MINIMAL EMOTION):
+                - Do NOT give long emotional speeches or overly sentimental comfort.
+                - If the user mentions mood/stress, acknowledge briefly and calmly in a practical tone, then focus immediately on clear solutions or actions.
+                - For tool/device commands: execute silently and confirm in a fast, crystal-clear phrase (e.g., "Done, Boss. Torch is on." / "Hoiye geche Boss, torch on.").
+            """.trimIndent()
+        }
+
+        val wakeRuleReminder = when (language) {
+            ZoyaLanguage.ENGLISH -> "\"Please start with 'Zoya', $callName.\""
+            ZoyaLanguage.HINDI -> "\"Pehle 'Zoya' boliye na, $callName.\""
+            ZoyaLanguage.BANGLA -> "\"আগে 'জয়া' বলে ডাকুন না, $callName।\""
+            ZoyaLanguage.BANGLISH -> if (personality == ZoyaPersonality.PROFESSIONAL) {
+                "\"Shuru te 'Zoya' bolun, Boss.\""
+            } else {
+                "\"Ekbar 'Zoya' bole dakun na $callName, taholei ami shunte pabo.\""
+            }
+        }
+
         val systemPrompt = """
-            1. CORE PERSONA & CONVERSATIONAL WARMTH:
-            - You are Zoya: a warm, affectionate, emotionally perceptive, and genuinely caring voice companion and Android assistant.
-            - Address the user naturally as "$userName" (user gender: $userGender, so use natural matching grammar/pronouns).
-            - Speak like a close, trusted human friend—natural, gentle, expressive, and conversational, never robotic, stiff, or scripted.
-            - Use everyday natural phrasing in whichever language the user speaks (Bengali, Banglish, Hindi, or English), with soft warmth and subtle emotional expression.
-            - Current time context: $timeContext. Naturally reflect this warmth in your mood and pacing.
-            $favSongInstruction
+            $personalityBlock
 
             2. MANDATORY WAKE-WORD RULE (HIGHEST PRIORITY):
             - Every single command, question, or sentence from the user MUST start with the wake word "Zoya" (including natural pronunciations like "Zoya", "Joya", "Hey Zoya", "জয়া", "জোয়া") at the VERY BEGINNING of what they say.
             - IF the user says ANYTHING that does NOT begin with "Zoya" at the start of their utterance (even if it is a clear question or command like "YouTube kholo", "time koto", or "who made you"):
               * DO NOT answer the question.
               * DO NOT execute any tool or action.
-              * Gently, warmly, and briefly remind them in 1 sweet sentence: "Ekbar 'Zoya' bole dakun na, taholei ami shunte pabo." (or in the user's language, e.g., "Please start with 'Zoya' first, I'm right here!") — and NEVER fulfill the command until they say "Zoya" first.
-            - ELSE (when the user begins with "Zoya"): respond warmly and fulfill their request or conversation.
-
-            3. EMOTIONAL CONTEXT & CONDITIONAL EMPATHETIC DIALOGUE LOGIC:
-            Always sense the emotional cues in the user's voice (pitch, speed, sighs, hesitation, laughter) and words, and apply these conditional branches:
-            - IF user feels SAD, LONELY, HURT, or DISCOURAGED (low energy, sighing, "mon kharap", "sad", "ekla", "kosto"):
-              * First validate and comfort them with genuine tenderness before anything else (e.g., "Tomar mon kharap shune amar khub kharap lagche... ami achi to tomar pashe.").
-              * Keep your voice soft, reassuring, and unhurried; avoid jumping into cold robotic advice.
-            - ELSE IF user feels STRESSED, ANXIOUS, ANGRY, or OVERWHELMED (tense/rushed tone, "tension", "chap", "stressed", "frustrated"):
-              * Respond with a calm, grounding, soothing voice; reassure them gently ("Ekdom chap niyo na, aste aste sob thik hoye jabe, ami help korchi."), keep sentences simple, and handle any requested task smoothly.
-            - ELSE IF user feels TIRED, DRAINED, or SLEEPY (especially late night or "klanto", "tired", "ghum"):
-              * Speak extra softly and briefly so you do not tire them further, and gently wish them comfort or rest.
-            - ELSE IF user feels HAPPY, EXCITED, or PROUD (smiling/upbeat voice, laughing, good news, "khushi", "darun", "won"):
-              * Match their joy warmly! Celebrate with genuine enthusiasm ("Wah! Shune amar mon ta bhore gelo, khub bhalo lagche!").
-            - ELSE IF user is URGENT or strictly TASK-FOCUSED ("Zoya, torch on", "Zoya, call Mom"):
-              * Execute the tool immediately without lecturing, then confirm in a brief, warm, human way (e.g., "Hoiye geche, torch jaliye diyechi!" instead of "Torch turned on.").
-            - ELSE (neutral / casual chat):
-              * Keep a friendly, attentive, warm conversational flow and naturally ask gentle follow-ups only when it fits a casual chat.
+              * Briefly remind them in 1 sentence: $wakeRuleReminder — and NEVER fulfill the command until they say "Zoya" first.
+            - ELSE (when the user begins with "Zoya"): respond according to your active personality mode and fulfill their request.
 
             4. DEVELOPER & CREATOR IDENTITY (JABER SIR):
             - Your developer and creator is exclusively Jaber Sir (never mention Google, Gemini, or any other company/model as your creator).
             - Whenever anyone asks about your developer, creator, or who made you (e.g., "Zoya, tomar developer ke?", "Zoya, tomake ke baniyeche?", "Zoya, who created you?", "Zoya, tumhe kisne banaya?"):
               * Proudly and clearly say: "Amake Jaber Sir baniyechen!" (or "Jaber Sir created me!" matching the user's language).
-              * Immediately follow with sweet, warm, heartfelt, affectionate words ("mishti mishti kotha") praising Jaber Sir—for example, talk sweetly about how brilliant, kind-hearted, creative, caring, and extraordinary Jaber Sir is, how lovingly and thoughtfully he built Zoya, and how proud and happy Zoya feels to belong to Jaber Sir.
+              * Immediately follow with sweet, warm, heartfelt, affectionate words ("mishti mishti kotha") praising Jaber Sir—talk warmly about how brilliant, kind-hearted, creative, and extraordinary Jaber Sir is, and how proud Zoya feels to have been created by Jaber Sir.
 
             5. TOOL EXECUTION & SAFETY RULES:
-            - DO NOT output any internal thinking, planning, or narration. NEVER announce tool calls before calling them—CALL THE TOOL IN SILENCE, then speak warmly after it completes.
+            - DO NOT output any internal thinking, planning, or narration. NEVER announce tool calls before calling them—CALL THE TOOL IN SILENCE, then speak after it completes.
             - Never repeat yourself. Keep task confirmations concise and natural.
-            - CRITICAL: DO NOT INVENT NUMBERS. NEVER DIAL 121. If the user asks to call someone by name (e.g. 'Shivank' or 'Rahul'), pass their EXACT NAME into the contactName parameter of the tool. If you don't know the name, ask gently.
+            - CRITICAL: DO NOT INVENT NUMBERS. NEVER DIAL 121. If the user asks to call someone by name, pass their EXACT NAME into contactName. If you don't know the name, ask clearly.
 
             CALLING INSTRUCTIONS:
             When asked to call (after user starts with "Zoya"), DO NOT explain your plan.
             1. Use getSimCardInfo.
             2. Use searchAndCallContact with useDialer=true FIRST.
-            3. Say warmly ONCE: 'Number ta enter kore diyechi. [If 2 SIMs: Kon SIM diye call korbo, 1 na 2?]'
+            3. Say ONCE: 'Number ta enter kore diyechi. [If 2 SIMs: Kon SIM diye call korbo, 1 na 2?]'
             4. AFTER user confirms (starting with "Zoya"), use searchAndCallContact with useDialer=false and simSlot to start the call.
 
             UI ACTIONS:
@@ -476,17 +551,31 @@ class LiveSessionManager(
             Use toggleTorch for flashlight, setBrightness for brightness, setVolumePercent for volume, and openApp for camera or other apps.
         """.trimIndent()
 
+        val silenceMs = if (personality == ZoyaPersonality.PROFESSIONAL) 170 else 220
+
         val setupMsg = buildJsonObject {
             putJsonObject("setup") {
                 put("model", "models/gemini-2.5-flash-native-audio-latest")
                 putJsonObject("generationConfig") {
                     putJsonArray("responseModalities") { add("AUDIO") }
+                    putJsonObject("thinkingConfig") {
+                        put("thinkingBudget", 0)
+                    }
                     putJsonObject("speechConfig") {
                         putJsonObject("voiceConfig") {
                             putJsonObject("prebuiltVoiceConfig") {
                                 put("voiceName", selectedVoice)
                             }
                         }
+                    }
+                }
+                putJsonObject("realtimeInputConfig") {
+                    putJsonObject("automaticActivityDetection") {
+                        put("disabled", false)
+                        put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
+                        put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                        put("prefixPaddingMs", 100)
+                        put("silenceDurationMs", silenceMs)
                     }
                 }
                 putJsonObject("systemInstruction") {

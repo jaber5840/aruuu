@@ -104,6 +104,8 @@ import androidx.core.content.ContextCompat
 import com.example.BuildConfig
 import com.example.ZoyaForegroundService
 import com.example.live.EmotionalTone
+import com.example.live.ZoyaLanguage
+import com.example.live.ZoyaPersonality
 import com.example.live.ZoyaState
 import com.example.update.GitHubUpdateChecker
 import com.example.update.UpdateCheckResult
@@ -1310,6 +1312,15 @@ private fun PersonaTabContent(
     onOpenApiKey: () -> Unit,
     onCheckUpdates: () -> Unit
 ) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE) }
+    var activePersonality by remember {
+        mutableStateOf(ZoyaPersonality.fromKey(prefs.getString("personality_mode", null)))
+    }
+    var activeLanguage by remember {
+        mutableStateOf(ZoyaLanguage.fromKey(prefs.getString("preferred_language", null)))
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -1322,10 +1333,136 @@ private fun PersonaTabContent(
                 color = PearlWhite
             )
             Text(
-                text = "Warm companion • Created by Jaber Sir",
+                text = "Mode: ${activePersonality.label} • ${activeLanguage.label} • Jaber Sir",
                 style = MaterialTheme.typography.bodyMedium,
                 color = SkyGlowLight
             )
+        }
+
+        item {
+            SoftClayBentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onOpenPersonal
+            ) {
+                Text("Personality Mode", style = MaterialTheme.typography.labelMedium, color = SkyGlowLight)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = activePersonality.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SilverMuted
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ZoyaPersonality.entries.forEach { mode ->
+                        val isSelected = activePersonality == mode
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.Transparent,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) SkyGlowLight.copy(alpha = 0.7f) else HairlineBorder
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (isSelected) {
+                                        Brush.verticalGradient(listOf(SkyGlowLight, SkyGlowPrimary))
+                                    } else {
+                                        Brush.verticalGradient(listOf(ObsidianElevated, CardBottomShade))
+                                    },
+                                    RoundedCornerShape(16.dp)
+                                )
+                                .clickable {
+                                    activePersonality = mode
+                                    prefs.edit().putString("personality_mode", mode.key).apply()
+                                    ZoyaForegroundService.activeService?.refreshSession()
+                                    Toast.makeText(context, "Personality: ${mode.label}", Toast.LENGTH_SHORT).show()
+                                }
+                                .testTag("personality_chip_${mode.key}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 11.dp, horizontal = 6.dp)
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isSelected) ObsidianDeep else PearlWhite,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SoftClayBentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onOpenPersonal
+            ) {
+                Text("Voice Language", style = MaterialTheme.typography.labelMedium, color = SkyGlowLight)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Active: ${activeLanguage.label}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SilverMuted
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ZoyaLanguage.entries.forEach { lang ->
+                        val isSelected = activeLanguage == lang
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.Transparent,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) SkyGlowLight.copy(alpha = 0.7f) else HairlineBorder
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isSelected) {
+                                        Brush.verticalGradient(listOf(SkyGlowLight, SkyGlowPrimary))
+                                    } else {
+                                        Brush.verticalGradient(listOf(ObsidianElevated, CardBottomShade))
+                                    },
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    activeLanguage = lang
+                                    prefs.edit().putString("preferred_language", lang.key).apply()
+                                    ZoyaForegroundService.activeService?.refreshSession()
+                                    Toast.makeText(context, "Language: ${lang.label}", Toast.LENGTH_SHORT).show()
+                                }
+                                .testTag("language_chip_${lang.key}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
+                            ) {
+                                Text(
+                                    text = lang.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isSelected) ObsidianDeep else PearlWhite,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -1357,13 +1494,17 @@ private fun PersonaTabContent(
                 Text("Emotional Context (${currentEmotion.label})", style = MaterialTheme.typography.labelMedium, color = RoseSilk)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Empathetic Dialogue Active",
+                    text = if (activePersonality == ZoyaPersonality.PROFESSIONAL) {
+                        "Professional Mode Active (Fast & Clear)"
+                    } else {
+                        "Empathetic Dialogue Active"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     color = PearlWhite
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "State: ${zoyaState.name} • Mic automatically mutes while Zoya speaks. Tap to test comforting mode.",
+                    text = "State: ${zoyaState.name} • Mic automatically mutes while Zoya speaks. Tap to test.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = SilverMuted
                 )

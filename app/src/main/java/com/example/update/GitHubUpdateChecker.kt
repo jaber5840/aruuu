@@ -58,9 +58,8 @@ object GitHubUpdateChecker {
                         val obj = json.parseToJsonElement(body).jsonObject
                         val tag = obj["tag_name"]?.jsonPrimitive?.content.orEmpty().ifBlank { "1.0" }
                         val title = obj["name"]?.jsonPrimitive?.content.orEmpty().ifBlank { tag }
-                        val notes = obj["body"]?.jsonPrimitive?.content.orEmpty().ifBlank {
-                            "New release available on GitHub."
-                        }
+                        val rawNotes = obj["body"]?.jsonPrimitive?.content.orEmpty()
+                        val notes = sanitizeReleaseNotes(rawNotes, tag)
                         val htmlUrl = obj["html_url"]?.jsonPrimitive?.content.orEmpty().ifBlank { REPO_RELEASES_URL }
                         val publishedAt = obj["published_at"]?.jsonPrimitive?.content?.take(10)
 
@@ -90,14 +89,14 @@ object GitHubUpdateChecker {
                     response.code == 404 -> checkTagsFallback(currentVersion)
 
                     else -> UpdateCheckResult.Error(
-                        message = "GitHub check failed (HTTP ${response.code}).",
+                        message = "Update check fail ho gaya (HTTP ${response.code}).",
                         repoUrl = REPO_RELEASES_URL
                     )
                 }
             }
         } catch (e: Exception) {
             UpdateCheckResult.Error(
-                message = "Could not connect to GitHub: ${e.message ?: "Network error"}",
+                message = "Update server se connect nahi ho paya: ${e.message ?: "Network error"}",
                 repoUrl = REPO_RELEASES_URL
             )
         }
@@ -116,7 +115,7 @@ object GitHubUpdateChecker {
                     UpdateCheckResult.NoReleases(REPO_RELEASES_URL)
                 } else {
                     UpdateCheckResult.Error(
-                        message = "GitHub check failed (HTTP ${response.code}).",
+                        message = "Update check fail ho gaya (HTTP ${response.code}).",
                         repoUrl = REPO_RELEASES_URL
                     )
                 }
@@ -135,7 +134,7 @@ object GitHubUpdateChecker {
                 GitHubReleaseInfo(
                     tagName = firstTag,
                     title = "Update $firstTag",
-                    releaseNotes = "New version $firstTag is available.",
+                    releaseNotes = defaultDescription(firstTag),
                     htmlUrl = "$REPO_RELEASES_URL/tag/$firstTag",
                     apkDownloadUrl = null,
                     publishedDate = null,
@@ -143,6 +142,40 @@ object GitHubUpdateChecker {
                 )
             )
         }
+    }
+
+    private fun sanitizeReleaseNotes(rawBody: String, versionTag: String): String {
+        val urlRegex = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
+        val cleanedLines = rawBody
+            .lines()
+            .map { it.trim() }
+            .filterNot { line ->
+                line.isBlank() ||
+                    line.contains("github.com", ignoreCase = true) ||
+                    line.contains("jaber5840", ignoreCase = true) ||
+                    line.contains("aruuu", ignoreCase = true) ||
+                    line.contains("full changelog", ignoreCase = true) ||
+                    line.contains("what's changed", ignoreCase = true)
+            }
+            .map { line ->
+                line.replace(urlRegex, "")
+                    .replace("**", "")
+                    .replace("__", "")
+                    .replace("## ", "")
+                    .replace("### ", "")
+                    .trim()
+            }
+            .filter { it.isNotBlank() }
+
+        return if (cleanedLines.isEmpty()) {
+            defaultDescription(versionTag)
+        } else {
+            cleanedLines.joinToString("\n")
+        }
+    }
+
+    private fun defaultDescription(versionTag: String): String {
+        return "Zoya $versionTag aa gaya hai! Faster voice reply, smooth 120 FPS orb, aur behtar experience ke saath update karo."
     }
 
     internal fun isNewerVersion(remote: String, current: String): Boolean {

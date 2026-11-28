@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,11 +42,13 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -77,7 +81,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ZoyaForegroundService
 import com.example.live.VoicePreviewPlayer
+import com.example.live.ZoyaLanguage
+import com.example.live.ZoyaPersonality
 import com.example.live.ZoyaState
 import com.example.live.ZoyaVoiceOption
 import com.example.live.ZoyaVoices
@@ -351,6 +358,7 @@ private fun VoiceOptionRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PersonalSettingsScreen(
     initialApiKey: String,
@@ -364,6 +372,12 @@ fun PersonalSettingsScreen(
     var userName by remember { mutableStateOf(prefs.getString("user_name", "") ?: "") }
     var userGender by remember {
         mutableStateOf(prefs.getString("user_gender", "Ladka")?.ifBlank { "Ladka" } ?: "Ladka")
+    }
+    var selectedPersonality by remember {
+        mutableStateOf(ZoyaPersonality.fromKey(prefs.getString("personality_mode", null)))
+    }
+    var selectedLanguage by remember {
+        mutableStateOf(ZoyaLanguage.fromKey(prefs.getString("preferred_language", null)))
     }
     var userPhone by remember { mutableStateOf(prefs.getString("user_phone", "") ?: "") }
     var preferredMusicApp by remember {
@@ -381,6 +395,8 @@ fun PersonalSettingsScreen(
         prefs.edit()
             .putString("user_name", userName.trim())
             .putString("user_gender", userGender)
+            .putString("personality_mode", selectedPersonality.key)
+            .putString("preferred_language", selectedLanguage.key)
             .putString("user_phone", userPhone.trim())
             .putString("preferred_music_app", preferredMusicApp)
             .putString("favorite_song", favoriteSong.trim())
@@ -458,6 +474,58 @@ fun PersonalSettingsScreen(
                                 onClick = {
                                     userGender = option
                                     prefs.edit().putString("user_gender", option).apply()
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Card 2B: Personality
+                PersonalSectionCard(
+                    icon = Icons.Rounded.Psychology,
+                    title = "Personality",
+                    subtitle = selectedPersonality.description
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ZoyaPersonality.entries.forEach { mode ->
+                            SelectableSoftChip(
+                                label = mode.label,
+                                selected = selectedPersonality == mode,
+                                onClick = {
+                                    selectedPersonality = mode
+                                    prefs.edit().putString("personality_mode", mode.key).apply()
+                                    ZoyaForegroundService.activeService?.refreshSession()
+                                    Toast.makeText(context, "Personality: ${mode.label}", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Card 2C: Language
+                PersonalSectionCard(
+                    icon = Icons.Rounded.Language,
+                    title = "Language",
+                    subtitle = "Zoya kis bhasha me baat karegi (${selectedLanguage.label})"
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ZoyaLanguage.entries.forEach { lang ->
+                            SelectableSoftChip(
+                                label = lang.label,
+                                selected = selectedLanguage == lang,
+                                onClick = {
+                                    selectedLanguage = lang
+                                    prefs.edit().putString("preferred_language", lang.key).apply()
+                                    ZoyaForegroundService.activeService?.refreshSession()
+                                    Toast.makeText(context, "Language: ${lang.label}", Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }
@@ -965,7 +1033,8 @@ private fun SelectableSoftChip(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = if (selected) ObsidianDeep else PearlWhite,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp)
         )
     }
 }

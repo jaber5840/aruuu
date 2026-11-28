@@ -139,5 +139,10 @@ jobs:
           tag_name: ${{ steps.app_version.outputs.tag }}
           name: Zoya ${{ steps.app_version.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          generate_release_notes: false
+          body: |
+            Zoya ${{ steps.app_version.outputs.tag }} Update
+            • Fast voice response aur smooth 120 FPS orb animation
+            • Personality modes aur multi-language support
+            • Improved stability aur UI polish
           files: release-assets/Zoya-${{ steps.app_version.outputs.tag }}.apk

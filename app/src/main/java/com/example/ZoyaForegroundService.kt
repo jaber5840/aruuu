@@ -75,7 +75,7 @@ class ZoyaForegroundService : Service() {
     private fun isAudioPlaybackBusy(): Boolean {
         if (isWritingAudio || audioOutputQueue.isNotEmpty()) return true
         val lastTime = lastPlaybackActivityTime
-        return lastTime > 0L && (System.currentTimeMillis() - lastTime) < 400L
+        return lastTime > 0L && (System.currentTimeMillis() - lastTime) < 220L
     }
 
     override fun onCreate() {
@@ -151,7 +151,7 @@ class ZoyaForegroundService : Service() {
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             while (isActive && isAudioPlaybackActive) {
                 try {
-                    val data = audioOutputQueue.poll(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    val data = audioOutputQueue.poll(15, java.util.concurrent.TimeUnit.MILLISECONDS)
                     if (data != null) {
                         isWritingAudio = true
                         lastPlaybackActivityTime = System.currentTimeMillis()
@@ -163,7 +163,7 @@ class ZoyaForegroundService : Service() {
                         isWritingAudio = false
                     } else if (!isWritingAudio && audioOutputQueue.isEmpty()) {
                         val lastTime = lastPlaybackActivityTime
-                        if (lastTime == 0L || (System.currentTimeMillis() - lastTime) >= 400L) {
+                        if (lastTime == 0L || (System.currentTimeMillis() - lastTime) >= 220L) {
                             liveSessionManager.onAudioPlaybackDrained()
                         }
                     }
@@ -178,7 +178,7 @@ class ZoyaForegroundService : Service() {
     private fun initAudioTrack() {
         try {
             val minBuf = AudioTrack.getMinBufferSize(outputSampleRate, outChannelConfig, audioFormat)
-            val finalBuf = if (minBuf > 0) minBuf * 4 else 8192
+            val finalBuf = if (minBuf > 0) minBuf * 2 else 4096
             
             audioTrack = AudioTrack.Builder()
                 .setAudioAttributes(
@@ -222,7 +222,7 @@ class ZoyaForegroundService : Service() {
 
         try {
             val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
-            val finalBuf = if (minBuf > 0) minBuf * 4 else 8192
+            val finalBuf = if (minBuf > 0) minBuf * 2 else 4096
             
             Log.i("ZoyaDiagnostic", "Starting microphone recording. bufSize=$finalBuf")
 
@@ -255,9 +255,8 @@ class ZoyaForegroundService : Service() {
             isRecording = true
 
             scope.launch(Dispatchers.IO) {
-                // Use a smaller fixed chunk size instead of the large buffer for reading
-                // 100ms of audio at 16kHz is 1600 samples
-                val chunkSize = 1600
+                // 20ms of audio at 16kHz is 320 samples for ultra-low-latency streaming
+                val chunkSize = 320
                 val audioBuffer = ShortArray(chunkSize)
                 var readCount = 0
                 while (isActive && isRecording) {
@@ -323,6 +322,10 @@ class ZoyaForegroundService : Service() {
 
     fun reconnectSession() {
         liveSessionManager.startSession()
+    }
+
+    fun refreshSession() {
+        liveSessionManager.restartSessionWithUpdatedSettings()
     }
 
     override fun onDestroy() {
