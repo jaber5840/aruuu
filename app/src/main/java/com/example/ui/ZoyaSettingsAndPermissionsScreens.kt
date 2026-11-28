@@ -235,7 +235,7 @@ fun ZoyaSettingsScreen(
                     icon = Icons.Rounded.AutoAwesome,
                     title = "Floating Siri Orb",
                     subtitle = if (hasOverlayPermission) {
-                        "App theke ber hole display te orb bhashe"
+                        "Zoya start thakle app theke ber hole orb bhashe"
                     } else {
                         "Overlay permission allow koro orb dekhanor jonno"
                     }

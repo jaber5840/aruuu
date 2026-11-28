@@ -638,12 +638,12 @@ fun ZoyaRulesDialog(onDismiss: () -> Unit) {
                     color = PearlWhite
                 )
                 Text(
-                    text = "1. Protita kothar shuru te \"Zoya\" bole command dite hobe.",
+                    text = "1. Direct kotha bollei Zoya shune kaj korbe — alada kore 'Zoya' bola lagbe na.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = PearlWhite.copy(alpha = 0.9f)
                 )
                 Text(
-                    text = "2. Zoya kotha bola shuru korle mic auto-mute thake.",
+                    text = "2. Zoya kotha bola shuru korle mic auto-mute thake ebong background noise ignore kore.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = PearlWhite.copy(alpha = 0.9f)
                 )

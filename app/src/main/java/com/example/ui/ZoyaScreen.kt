@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -105,8 +106,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.ZoyaForegroundService
+import com.example.brain.attemptAutoSignIn
+import com.example.brain.authStateFlow
 import com.example.live.EmotionalTone
 import com.example.live.ZoyaLanguage
 import com.example.live.ZoyaPersonality
@@ -114,6 +119,8 @@ import com.example.live.ZoyaState
 import com.example.overlay.ZoyaOverlayManager
 import com.example.update.GitHubUpdateChecker
 import com.example.update.UpdateCheckResult
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 import com.example.ui.theme.AmberWarm
 import com.example.ui.theme.AuroraTeal
@@ -140,7 +147,7 @@ import java.util.Locale
 
 private enum class ZoyaTab {
     HOME,
-    TOOLS,
+    SCAN,
     PERSONA,
     CHAT
 }
@@ -150,7 +157,8 @@ private enum class ZoyaSubScreen {
     VOICE_ENGINE,
     PERSONAL,
     SETTINGS,
-    ALL_PERMISSIONS
+    ALL_PERMISSIONS,
+    TOOLS
 }
 
 private data class QuickToolAction(
@@ -226,10 +234,25 @@ fun ZoyaScreen() {
         triggerUpdateCheck(autoShowOnlyIfAvailable = true)
     }
 
+    val firebaseAuth = remember { Firebase.auth }
+    val currentUser by firebaseAuth.authStateFlow()
+        .collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser)
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    LaunchedEffect(Unit) {
+        attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {},
+            onUnauthenticated = {},
+            scope = coroutineScope
+        )
+    }
+
     val emotionalToneState = ZoyaForegroundService.activeService?.liveSessionManager?.emotionalTone?.collectAsState()
     val currentEmotion = emotionalToneState?.value ?: EmotionalTone.NEUTRAL
 
-    BackHandler(enabled = currentTab != ZoyaTab.HOME) {
+    BackHandler(enabled = activeSubScreen == ZoyaSubScreen.NONE && currentTab != ZoyaTab.HOME) {
         currentTab = ZoyaTab.HOME
     }
 
@@ -344,25 +367,27 @@ fun ZoyaScreen() {
                             availableUpdateTag = availableUpdateTag
                         )
 
-                        ZoyaTab.TOOLS -> ToolsTabContent(
-                            onRunCommand = { cmd -> sendCommandOrWake(cmd) },
-                            onOpenAccessibility = {
-                                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                context.startActivity(intent)
+                        ZoyaTab.SCAN -> ZoyaVisionTabContent(
+                            zoyaState = zoyaState,
+                            serviceStarted = serviceStarted,
+                            apiKeyMissing = apiKey.isEmpty(),
+                            onStartVoiceSession = {
+                                val active = ZoyaForegroundService.activeService
+                                if (active != null && serviceStarted) {
+                                    active.reconnectSession()
+                                } else {
+                                    launchZoyaService()
+                                }
                             },
-                            onOpenApiKey = { showApiKeyDialog = true },
-                            onCheckUpdates = { triggerUpdateCheck() }
+                            onRequestApiKey = { showApiKeyDialog = true },
+                            onOpenTools = { activeSubScreen = ZoyaSubScreen.TOOLS }
                         )
 
-                        ZoyaTab.PERSONA -> PersonaTabContent(
-                            currentEmotion = currentEmotion,
-                            zoyaState = zoyaState,
-                            onTestPrompt = { cmd -> sendCommandOrWake(cmd) },
-                            onOpenPersonal = { activeSubScreen = ZoyaSubScreen.PERSONAL },
-                            onOpenVoiceEngine = { activeSubScreen = ZoyaSubScreen.VOICE_ENGINE },
-                            onOpenApiKey = { showApiKeyDialog = true },
-                            onCheckUpdates = { triggerUpdateCheck() }
+                        ZoyaTab.PERSONA -> ZoyaBrainTabContent(
+                            currentUser = currentUser,
+                            onRefreshLiveBrain = {
+                                ZoyaForegroundService.activeService?.refreshSession()
+                            }
                         )
 
                         ZoyaTab.CHAT -> ChatTabContent(
@@ -456,6 +481,17 @@ fun ZoyaScreen() {
                     hasOverlayPermission = ZoyaOverlayManager.canDrawOverlays(context)
                     activeSubScreen = ZoyaSubScreen.SETTINGS
                 }
+            )
+            ZoyaSubScreen.TOOLS -> ToolsSubScreen(
+                onRunCommand = { cmd -> sendCommandOrWake(cmd) },
+                onOpenAccessibility = {
+                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    context.startActivity(intent)
+                },
+                onOpenApiKey = { showApiKeyDialog = true },
+                onCheckUpdates = { triggerUpdateCheck() },
+                onBack = { activeSubScreen = ZoyaSubScreen.NONE }
             )
             ZoyaSubScreen.NONE -> {}
         }
@@ -692,14 +728,15 @@ private fun HomeTabContent(
         ) {
             ZoyaAuraCore(state = zoyaState)
             Spacer(modifier = Modifier.height(6.dp))
+            val orbStatusText = when {
+                !serviceStarted || zoyaState == ZoyaState.IDLE -> ""
+                zoyaState == ZoyaState.LISTENING -> "Bolun Sunchi"
+                zoyaState == ZoyaState.THINKING -> "Thinking..."
+                zoyaState == ZoyaState.SPEAKING -> "Speaking"
+                else -> ""
+            }
             Text(
-                text = when {
-                    !serviceStarted -> "Tap the mic below to wake Zoya"
-                    zoyaState == ZoyaState.LISTENING -> "Listening • Say \"Zoya\" first"
-                    zoyaState == ZoyaState.THINKING -> "Thinking..."
-                    zoyaState == ZoyaState.SPEAKING -> "Speaking • Mic Muted"
-                    else -> "Disconnected • Tap mic to reconnect"
-                },
+                text = orbStatusText,
                 style = MaterialTheme.typography.labelLarge,
                 color = stateAccent
             )
@@ -965,9 +1002,9 @@ private fun SoftClayPillButton(
 }
 
 @Composable
-private fun SoftClayBentoCard(
+internal fun SoftClayBentoCard(
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Surface(
@@ -985,7 +1022,7 @@ private fun SoftClayBentoCard(
                 Brush.verticalGradient(listOf(CardTopHighlight, CardBottomShade)),
                 RoundedCornerShape(26.dp)
             )
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         Column(
             modifier = Modifier
@@ -1147,11 +1184,13 @@ private fun BottomFloatingDock(
                     onClick = { onSelectTab(ZoyaTab.HOME) }
                 )
                 DockNavItem(
-                    label = "Tools",
-                    icon = Icons.Rounded.GridView,
-                    selected = currentTab == ZoyaTab.TOOLS,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelectTab(ZoyaTab.TOOLS) }
+                    label = "Scan",
+                    icon = Icons.Rounded.QrCodeScanner,
+                    selected = currentTab == ZoyaTab.SCAN,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("scan_tab_button"),
+                    onClick = { onSelectTab(ZoyaTab.SCAN) }
                 )
 
                 // Space reserved for protruding center mic button
@@ -1274,6 +1313,47 @@ private fun DockNavItem(
 }
 
 @Composable
+private fun ToolsSubScreen(
+    onRunCommand: (String) -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onOpenApiKey: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler { onBack() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        ObsidianAuroraBackdrop(state = ZoyaState.IDLE)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .widthIn(max = 560.dp)
+                .align(Alignment.TopCenter)
+        ) {
+            SubScreenTopBar(
+                title = "Zoya Tools",
+                onBack = onBack,
+                backTestTag = "tools_back_button",
+                trailingIcon = Icons.Rounded.Key,
+                trailingDescription = "Gemini API Key",
+                onTrailingClick = onOpenApiKey
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                ToolsTabContent(
+                    onRunCommand = onRunCommand,
+                    onOpenAccessibility = onOpenAccessibility,
+                    onOpenApiKey = onOpenApiKey,
+                    onCheckUpdates = onCheckUpdates
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ToolsTabContent(
     onRunCommand: (String) -> Unit,
     onOpenAccessibility: () -> Unit,
@@ -1282,12 +1362,12 @@ private fun ToolsTabContent(
 ) {
     val tools = remember {
         listOf(
-            QuickToolAction("Call Contact", "Zoya, call...", "Zoya, open phone dialer", Icons.Rounded.Call),
-            QuickToolAction("WhatsApp", "Send a quick message", "Zoya, open WhatsApp", Icons.AutoMirrored.Rounded.Chat),
-            QuickToolAction("YouTube", "Search & watch videos", "Zoya, open YouTube", Icons.Rounded.PlayArrow),
-            QuickToolAction("Torch", "Toggle camera flashlight", "Zoya, turn on torch", Icons.Rounded.FlashlightOn),
-            QuickToolAction("Volume", "Adjust media level", "Zoya, set volume to 70 percent", Icons.AutoMirrored.Rounded.VolumeUp),
-            QuickToolAction("Notifications", "Pull down shade", "Zoya, open notification panel", Icons.Rounded.NotificationsActive)
+            QuickToolAction("Call Contact", "Call a contact", "Open phone dialer", Icons.Rounded.Call),
+            QuickToolAction("WhatsApp", "Send a quick message", "Open WhatsApp", Icons.AutoMirrored.Rounded.Chat),
+            QuickToolAction("YouTube", "Search & watch videos", "Open YouTube", Icons.Rounded.PlayArrow),
+            QuickToolAction("Torch", "Toggle camera flashlight", "Turn on torch", Icons.Rounded.FlashlightOn),
+            QuickToolAction("Volume", "Adjust media level", "Set volume to 70 percent", Icons.AutoMirrored.Rounded.VolumeUp),
+            QuickToolAction("Notifications", "Pull down shade", "Open notification panel", Icons.Rounded.NotificationsActive)
         )
     }
 
@@ -1303,7 +1383,7 @@ private fun ToolsTabContent(
                 color = PearlWhite
             )
             Text(
-                text = "Tap any tool or say \"Zoya\" before your command.",
+                text = "Tap any tool or speak your command naturally.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = SilverMuted
             )
@@ -1367,257 +1447,6 @@ private fun ToolsTabContent(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onCheckUpdates
             )
-        }
-    }
-}
-
-@Composable
-private fun PersonaTabContent(
-    currentEmotion: EmotionalTone,
-    zoyaState: ZoyaState,
-    onTestPrompt: (String) -> Unit,
-    onOpenPersonal: () -> Unit,
-    onOpenVoiceEngine: () -> Unit,
-    onOpenApiKey: () -> Unit,
-    onCheckUpdates: () -> Unit
-) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE) }
-    var activePersonality by remember {
-        mutableStateOf(ZoyaPersonality.fromKey(prefs.getString("personality_mode", null)))
-    }
-    var activeLanguage by remember {
-        mutableStateOf(ZoyaLanguage.fromKey(prefs.getString("preferred_language", null)))
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text(
-                text = "Zoya & Yaadein",
-                style = MaterialTheme.typography.displayMedium,
-                color = PearlWhite
-            )
-            Text(
-                text = "Mode: ${activePersonality.label} • ${activeLanguage.label} • Jaber Sir",
-                style = MaterialTheme.typography.bodyMedium,
-                color = SkyGlowLight
-            )
-        }
-
-        item {
-            SoftClayBentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onOpenPersonal
-            ) {
-                Text("Personality Mode", style = MaterialTheme.typography.labelMedium, color = SkyGlowLight)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = activePersonality.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SilverMuted
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ZoyaPersonality.entries.forEach { mode ->
-                        val isSelected = activePersonality == mode
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isSelected) SkyGlowLight.copy(alpha = 0.7f) else HairlineBorder
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    if (isSelected) {
-                                        Brush.verticalGradient(listOf(SkyGlowLight, SkyGlowPrimary))
-                                    } else {
-                                        Brush.verticalGradient(listOf(ObsidianElevated, CardBottomShade))
-                                    },
-                                    RoundedCornerShape(16.dp)
-                                )
-                                .clickable {
-                                    activePersonality = mode
-                                    prefs.edit().putString("personality_mode", mode.key).apply()
-                                    ZoyaForegroundService.activeService?.refreshSession()
-                                    Toast.makeText(context, "Personality: ${mode.label}", Toast.LENGTH_SHORT).show()
-                                }
-                                .testTag("personality_chip_${mode.key}")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 11.dp, horizontal = 6.dp)
-                            ) {
-                                Text(
-                                    text = mode.label,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (isSelected) ObsidianDeep else PearlWhite,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            SoftClayBentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onOpenPersonal
-            ) {
-                Text("Voice Language", style = MaterialTheme.typography.labelMedium, color = SkyGlowLight)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Active: ${activeLanguage.label}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SilverMuted
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ZoyaLanguage.entries.forEach { lang ->
-                        val isSelected = activeLanguage == lang
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isSelected) SkyGlowLight.copy(alpha = 0.7f) else HairlineBorder
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isSelected) {
-                                        Brush.verticalGradient(listOf(SkyGlowLight, SkyGlowPrimary))
-                                    } else {
-                                        Brush.verticalGradient(listOf(ObsidianElevated, CardBottomShade))
-                                    },
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .clickable {
-                                    activeLanguage = lang
-                                    prefs.edit().putString("preferred_language", lang.key).apply()
-                                    ZoyaForegroundService.activeService?.refreshSession()
-                                    Toast.makeText(context, "Language: ${lang.label}", Toast.LENGTH_SHORT).show()
-                                }
-                                .testTag("language_chip_${lang.key}")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
-                            ) {
-                                Text(
-                                    text = lang.label,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (isSelected) ObsidianDeep else PearlWhite,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            SoftClayBentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onTestPrompt("Zoya, tomar developer ke?") }
-            ) {
-                Text("Creator Identity", style = MaterialTheme.typography.labelMedium, color = SkyGlowLight)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Built by Jaber Sir",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = PearlWhite
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Tap to ask Zoya who developed her and hear her sweet words about Jaber Sir.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SilverMuted
-                )
-            }
-        }
-
-        item {
-            SoftClayBentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onTestPrompt("Zoya, amar ajke khub mon kharap") }
-            ) {
-                Text("Emotional Context (${currentEmotion.label})", style = MaterialTheme.typography.labelMedium, color = RoseSilk)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (activePersonality == ZoyaPersonality.PROFESSIONAL) {
-                        "Professional Mode Active (Fast & Clear)"
-                    } else {
-                        "Empathetic Dialogue Active"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = PearlWhite
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "State: ${zoyaState.name} • Mic automatically mutes while Zoya speaks. Tap to test.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SilverMuted
-                )
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SoftClayPillButton(
-                    label = "Personal",
-                    icon = Icons.Rounded.Person,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenPersonal
-                )
-                SoftClayPillButton(
-                    label = "Voice engine",
-                    icon = Icons.Rounded.GraphicEq,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenVoiceEngine
-                )
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SoftClayPillButton(
-                    label = "API Key",
-                    icon = Icons.Rounded.Key,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenApiKey
-                )
-                SoftClayPillButton(
-                    label = "Check Updates",
-                    icon = Icons.Rounded.SystemUpdate,
-                    modifier = Modifier.weight(1f),
-                    onClick = onCheckUpdates
-                )
-            }
         }
     }
 }
@@ -1687,7 +1516,7 @@ private fun ChatTabContent(
                         color = PearlWhite
                     )
                     Text(
-                        text = "Wake Zoya with the center mic button and start with \"Zoya\".",
+                        text = "Tap the center mic button to start talking with Zoya.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = SilverMuted
                     )

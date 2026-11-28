@@ -53,6 +53,9 @@ object ZoyaOverlayManager {
     private var isAppInForeground: Boolean = true
 
     @Volatile
+    private var isZoyaStarted: Boolean = false
+
+    @Volatile
     private var manuallyDismissedInSession: Boolean = false
 
     @Volatile
@@ -64,6 +67,10 @@ object ZoyaOverlayManager {
     private var dismissTargetView: SiriDismissTargetView? = null
     private var dismissParams: WindowManager.LayoutParams? = null
 
+    private fun isServiceCurrentlyActive(): Boolean {
+        return isZoyaStarted || ZoyaForegroundService.activeService != null
+    }
+
     fun isFloatingOrbEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getBoolean(PREF_FLOATING_ORB_ENABLED, true)
@@ -74,7 +81,7 @@ object ZoyaOverlayManager {
         prefs.edit().putBoolean(PREF_FLOATING_ORB_ENABLED, enabled).apply()
         if (!enabled) {
             hide()
-        } else if (!isAppInForeground && canDrawOverlays(context)) {
+        } else if (!isAppInForeground && isServiceCurrentlyActive() && canDrawOverlays(context)) {
             manuallyDismissedInSession = false
             show(context)
         }
@@ -98,6 +105,18 @@ object ZoyaOverlayManager {
         }
     }
 
+    fun setServiceActive(context: Context, active: Boolean) {
+        appContext = context.applicationContext
+        isZoyaStarted = active
+        if (!active) {
+            manuallyDismissedInSession = false
+            currentState = ZoyaState.IDLE
+            hide()
+        } else if (!isAppInForeground && isFloatingOrbEnabled(context) && canDrawOverlays(context) && !manuallyDismissedInSession) {
+            show(context)
+        }
+    }
+
     fun onAppForegroundChanged(context: Context, inForeground: Boolean) {
         appContext = context.applicationContext
         isAppInForeground = inForeground
@@ -105,7 +124,7 @@ object ZoyaOverlayManager {
             manuallyDismissedInSession = false
             hide()
         } else {
-            if (isFloatingOrbEnabled(context) && canDrawOverlays(context) && !manuallyDismissedInSession) {
+            if (isServiceCurrentlyActive() && isFloatingOrbEnabled(context) && canDrawOverlays(context) && !manuallyDismissedInSession) {
                 show(context)
             }
         }
@@ -122,7 +141,7 @@ object ZoyaOverlayManager {
         val ctx = context.applicationContext
         appContext = ctx
         mainHandler.post {
-            if (isAppInForeground || !isFloatingOrbEnabled(ctx) || !canDrawOverlays(ctx)) {
+            if (isAppInForeground || !isServiceCurrentlyActive() || !isFloatingOrbEnabled(ctx) || !canDrawOverlays(ctx)) {
                 return@post
             }
             if (orbView != null) {

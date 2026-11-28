@@ -625,7 +625,7 @@ fun PersonalSettingsScreen(
                                         .background(EmeraldGlow)
                                 )
                                 Text(
-                                    text = "Google AI Studio se free key lo: sign in karo, \"Create API key\" dabao, phir yahan paste karo. Ye \"AQ.\" ya \"AIza\" se shuru hoti hai.",
+                                    text = "Google AI Studio se free key lo: sign in karo, \"Create API key\" dabao, phir yahan paste karo. Ye \"AIza\" se shuru hoti hai.",
                                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                                     color = PearlWhite.copy(alpha = 0.92f)
                                 )
@@ -695,7 +695,7 @@ fun PersonalSettingsScreen(
                                 apiKeyInput = it
                                 keyTestMessage = null
                             },
-                            placeholder = "AIza... / AQ....",
+                            placeholder = "AIza...",
                             visualTransformation = if (hideKey) PasswordVisualTransformation() else VisualTransformation.None,
                             trailingIcon = {
                                 IconButton(
@@ -737,7 +737,8 @@ fun PersonalSettingsScreen(
                                         RoundedCornerShape(16.dp)
                                     )
                                     .clickable {
-                                        val cleaned = apiKeyInput.trim()
+                                        val cleaned = VoicePreviewPlayer.sanitizeApiKey(apiKeyInput)
+                                        apiKeyInput = cleaned
                                         prefs.edit().putString("api_key", cleaned).apply()
                                         onApiKeySaved(cleaned)
                                         keyTestMessage = if (cleaned.isNotEmpty()) {

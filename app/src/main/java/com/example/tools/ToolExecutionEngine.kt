@@ -78,11 +78,54 @@ class ToolExecutionEngine(private val context: Context) {
                     val query = args["query"]?.jsonPrimitive?.content ?: return@withContext "Error: Missing query"
                     playMedia(query)
                 }
+                "saveBrainMemory" -> {
+                    val categoryRaw = args["category"]?.jsonPrimitive?.content ?: "MEMORY"
+                    val content = args["content"]?.jsonPrimitive?.content ?: return@withContext "Error: Missing content"
+                    saveBrainMemory(categoryRaw, content)
+                }
+                "removeBrainMemory" -> {
+                    val query = args["query"]?.jsonPrimitive?.content ?: return@withContext "Error: Missing query"
+                    removeBrainMemory(query)
+                }
                 else -> "Error: Tool $name not found."
             }
         } catch (e: Exception) {
             "Error executing $name: ${e.message}"
         }
+    }
+
+    private suspend fun saveBrainMemory(categoryRaw: String, content: String): String {
+        val category = com.example.brain.BrainCategory.fromWire(categoryRaw)
+        val repo = com.example.brain.ZoyaBrainRepository(context)
+        val result = repo.saveOrUpdateVoiceMemory(category, content)
+        return result.fold(
+            onSuccess = { msg -> msg },
+            onFailure = { err ->
+                if (err.message == "SIGN_IN_REQUIRED") {
+                    "Not signed in to Google in Yaadein (Brain) tab. Ask the user to sign in with Google in the Yaadein tab to save likes/dislikes in Firebase."
+                } else {
+                    "Failed to save to Brain: ${err.message}"
+                }
+            }
+        )
+    }
+
+    private suspend fun removeBrainMemory(query: String): String {
+        val repo = com.example.brain.ZoyaBrainRepository(context)
+        val result = repo.removeVoiceMemory(query)
+        return result.fold(
+            onSuccess = { removedCount ->
+                if (removedCount > 0) "Removed $removedCount matching item(s) from Zoya Brain."
+                else "No matching item found in Zoya Brain for '$query'."
+            },
+            onFailure = { err ->
+                if (err.message == "SIGN_IN_REQUIRED") {
+                    "Not signed in to Google in Yaadein (Brain) tab."
+                } else {
+                    "Failed to remove from Brain: ${err.message}"
+                }
+            }
+        )
     }
 
     private fun openAppGeneric(appName: String): String {

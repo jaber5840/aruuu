@@ -4,7 +4,12 @@ import android.content.Context
 import android.util.Base64
 import android.util.Log
 import com.example.BuildConfig
+import com.example.brain.BrainCategory
+import com.example.brain.BrainMemory
+import com.example.brain.ZoyaBrainRepository
 import com.example.tools.ToolExecutionEngine
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,6 +65,12 @@ class LiveSessionManager(
 
     @Volatile
     private var isServerTurnComplete = false
+
+    @Volatile
+    private var isConnecting = false
+
+    @Volatile
+    private var cachedSessionMemories: List<BrainMemory> = emptyList()
     
     // Tools definition
     private val toolsJson = buildJsonObject {
@@ -249,15 +260,47 @@ class LiveSessionManager(
                     putJsonArray("required") { add("query") }
                 }
             })
+            add(buildJsonObject {
+                put("name", "saveBrainMemory")
+                put("description", "Save a user's like (posondo), dislike (oposondo), or personal memory into Zoya's Firebase Brain.")
+                putJsonObject("parameters") {
+                    put("type", "OBJECT")
+                    putJsonObject("properties") {
+                        putJsonObject("category") {
+                            put("type", "STRING")
+                            put("description", "Use 'LIKE' for posondo/likes/favorites, 'DISLIKE' for oposondo/dislikes/hates, or 'MEMORY' for personal preferences/facts.")
+                        }
+                        putJsonObject("content") {
+                            put("type", "STRING")
+                            put("description", "Short clear summary of what the user likes, dislikes, or wants remembered (max 200 chars).")
+                        }
+                    }
+                    putJsonArray("required") { add("category"); add("content") }
+                }
+            })
+            add(buildJsonObject {
+                put("name", "removeBrainMemory")
+                put("description", "Remove a previously saved like, dislike, or memory from Zoya's Firebase Brain when the user asks to forget it or changed their mind.")
+                putJsonObject("parameters") {
+                    put("type", "OBJECT")
+                    putJsonObject("properties") {
+                        putJsonObject("query") {
+                            put("type", "STRING")
+                            put("description", "Keyword or phrase to match the saved memory to remove.")
+                        }
+                    }
+                    putJsonArray("required") { add("query") }
+                }
+            })
         }
     }
 
     fun startSession() {
-        if (webSocket != null) return
-        
+        if (webSocket != null || isConnecting) return
+
         val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
-        val savedKey = prefs.getString("api_key", "")?.trim() ?: ""
-        val buildConfigKey = BuildConfig.GEMINI_API_KEY.trim().takeIf {
+        val savedKey = VoicePreviewPlayer.sanitizeApiKey(prefs.getString("api_key", "") ?: "")
+        val buildConfigKey = VoicePreviewPlayer.sanitizeApiKey(BuildConfig.GEMINI_API_KEY).takeIf {
             it.isNotEmpty() && it != "MY_GEMINI_API_KEY" && it != "YOUR_API_KEY"
         } ?: ""
         val apiKey = savedKey.ifEmpty { buildConfigKey }
@@ -267,51 +310,71 @@ class LiveSessionManager(
             _zoyaState.value = ZoyaState.IDLE
             return
         }
-        
-        Log.i("ZoyaDiagnostic", "Connecting to Gemini Live API...")
-        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=$apiKey"
-        val request = Request.Builder().url(url).build()
 
-        webSocket = client.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                Log.i("ZoyaDiagnostic", "WebSocket connection OPENED successfully.")
-                addMessage("WebSocket Opened")
-                isSetupComplete = false
-                isServerTurnComplete = false
-                sendSetupMessage(webSocket)
-                _zoyaState.value = ZoyaState.LISTENING
+        isConnecting = true
+        scope.launch {
+            val uid = Firebase.auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            cachedSessionMemories = if (uid != null) {
+                try {
+                    ZoyaBrainRepository(context).getMemoriesOnce(uid)
+                } catch (e: Exception) {
+                    Log.w("ZoyaDiagnostic", "Could not preload Brain memories: ${e.message}")
+                    emptyList()
+                }
+            } else {
+                emptyList()
             }
 
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                Log.d("ZoyaDiagnostic", "WebSocket Text Msg Received (length: ${text.length})")
-                handleServerMessage(text)
-            }
+            if (!isConnecting) return@launch
 
-            override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
-                val text = bytes.utf8()
-                Log.d("ZoyaDiagnostic", "WebSocket Binary Msg Received (utf8 length: ${text.length})")
-                handleServerMessage(text)
-            }
+            Log.i("ZoyaDiagnostic", "Connecting to Gemini Live API...")
+            val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=$apiKey"
+            val request = Request.Builder().url(url).build()
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                val errorBody = response?.body?.string() ?: "No body"
-                Log.e("ZoyaDiagnostic", "WebSocket ERROR: ${t.message}, Response: $errorBody", t)
-                addMessage("WebSocket Error: ${t.message}. Details: $errorBody")
-                isSetupComplete = false
-                isServerTurnComplete = false
-                _zoyaState.value = ZoyaState.IDLE
-                this@LiveSessionManager.webSocket = null
-            }
+            webSocket = client.newWebSocket(request, object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    Log.i("ZoyaDiagnostic", "WebSocket connection OPENED successfully.")
+                    addMessage("WebSocket Opened")
+                    isConnecting = false
+                    isSetupComplete = false
+                    isServerTurnComplete = false
+                    sendSetupMessage(webSocket, cachedSessionMemories)
+                    _zoyaState.value = ZoyaState.LISTENING
+                }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                Log.i("ZoyaDiagnostic", "WebSocket CLOSED. Code: $code, Reason: $reason")
-                addMessage("WebSocket Closed: $reason")
-                isSetupComplete = false
-                isServerTurnComplete = false
-                _zoyaState.value = ZoyaState.IDLE
-                this@LiveSessionManager.webSocket = null
-            }
-        })
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    Log.d("ZoyaDiagnostic", "WebSocket Text Msg Received (length: ${text.length})")
+                    handleServerMessage(text)
+                }
+
+                override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                    val text = bytes.utf8()
+                    Log.d("ZoyaDiagnostic", "WebSocket Binary Msg Received (utf8 length: ${text.length})")
+                    handleServerMessage(text)
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    val errorBody = response?.body?.string() ?: "No body"
+                    Log.e("ZoyaDiagnostic", "WebSocket ERROR: ${t.message}, Response: $errorBody", t)
+                    addMessage("WebSocket Error: ${t.message}. Details: $errorBody")
+                    isConnecting = false
+                    isSetupComplete = false
+                    isServerTurnComplete = false
+                    _zoyaState.value = ZoyaState.IDLE
+                    this@LiveSessionManager.webSocket = null
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    Log.i("ZoyaDiagnostic", "WebSocket CLOSED. Code: $code, Reason: $reason")
+                    addMessage("WebSocket Closed: $reason")
+                    isConnecting = false
+                    isSetupComplete = false
+                    isServerTurnComplete = false
+                    _zoyaState.value = ZoyaState.IDLE
+                    this@LiveSessionManager.webSocket = null
+                }
+            })
+        }
     }
 
     private fun sendInitialPrompt(ws: WebSocket) {
@@ -328,11 +391,11 @@ class LiveSessionManager(
         val timeContext = EmotionalContextHandler.getTimeOfDayGreetingContext()
         val greetingInstruction = when (personality) {
             ZoyaPersonality.GIRLFRIEND ->
-                "Zoya, it is currently $timeContext. In ${language.label}, greet $userRef sweetly like a loving girlfriend calling them '$callName', and gently remind them to begin every command with 'Zoya'."
+                "Zoya, it is currently $timeContext. In ${language.label}, greet $userRef sweetly in 1 short sentence like a loving girlfriend calling them '$callName' and ask how you can help."
             ZoyaPersonality.FRIENDLY ->
-                "Zoya, it is currently $timeContext. In ${language.label}, greet $userRef warmly like a best friend calling them '$callName', and gently remind them to begin every command with 'Zoya'."
+                "Zoya, it is currently $timeContext. In ${language.label}, greet $userRef warmly in 1 short sentence like a best friend calling them '$callName' and ask what they need."
             ZoyaPersonality.PROFESSIONAL ->
-                "Zoya, in ${language.label}, greet the user in one fast, crisp, clear sentence calling them '$callName' and remind them to start commands with 'Zoya'. Keep it direct without extra emotion."
+                "Zoya, in ${language.label}, greet the user in one fast, crisp, clear sentence calling them '$callName' and ask how to assist. Keep it direct without extra emotion."
         }
         val msg = buildJsonObject {
             putJsonObject("clientContent") {
@@ -362,6 +425,7 @@ class LiveSessionManager(
     }
 
     fun stopSession() {
+        isConnecting = false
         webSocket?.close(1000, "User stopped")
         webSocket = null
         isSetupComplete = false
@@ -402,7 +466,8 @@ class LiveSessionManager(
     }
     
     fun sendAudioData(pcmData: ShortArray, length: Int) {
-        if (webSocket == null || !isSetupComplete || _zoyaState.value == ZoyaState.IDLE) {
+        val state = _zoyaState.value
+        if (webSocket == null || !isSetupComplete || state == ZoyaState.IDLE || state == ZoyaState.SPEAKING || isAudioPlaybackBusy()) {
             return
         }
         // Convert ShortArray to ByteArray (Little Endian)
@@ -427,8 +492,25 @@ class LiveSessionManager(
         }
         webSocket?.send(inputMsg.toString())
     }
+
+    fun sendVideoFrame(jpegBytes: ByteArray) {
+        val state = _zoyaState.value
+        if (webSocket == null || !isSetupComplete || state == ZoyaState.IDLE) return
+        val base64Jpeg = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        val inputMsg = buildJsonObject {
+            putJsonObject("realtimeInput") {
+                putJsonArray("mediaChunks") {
+                    add(buildJsonObject {
+                        put("mimeType", "image/jpeg")
+                        put("data", base64Jpeg)
+                    })
+                }
+            }
+        }
+        webSocket?.send(inputMsg.toString())
+    }
     
-    private fun sendSetupMessage(ws: WebSocket) {
+    private fun sendSetupMessage(ws: WebSocket, brainMemories: List<BrainMemory> = emptyList()) {
         val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
         val selectedVoice = prefs.getString("voice_name", "Aoede")?.ifBlank { "Aoede" } ?: "Aoede"
         val userName = prefs.getString("user_name", "")?.trim().orEmpty()
@@ -506,31 +588,17 @@ class LiveSessionManager(
             """.trimIndent()
         }
 
-        val wakeRuleReminder = when (language) {
-            ZoyaLanguage.ENGLISH -> "\"Please start with 'Zoya', $callName.\""
-            ZoyaLanguage.HINDI -> "\"Pehle 'Zoya' boliye na, $callName.\""
-            ZoyaLanguage.BANGLA -> "\"আগে 'জয়া' বলে ডাকুন না, $callName।\""
-            ZoyaLanguage.BANGLISH -> if (personality == ZoyaPersonality.PROFESSIONAL) {
-                "\"Shuru te 'Zoya' bolun, Boss.\""
-            } else {
-                "\"Ekbar 'Zoya' bole dakun na $callName, taholei ami shunte pabo.\""
-            }
-        }
-
         val systemPrompt = """
             $personalityBlock
 
-            2. MANDATORY WAKE-WORD RULE (HIGHEST PRIORITY):
-            - Every single command, question, or sentence from the user MUST start with the wake word "Zoya" (including natural pronunciations like "Zoya", "Joya", "Hey Zoya", "জয়া", "জোয়া") at the VERY BEGINNING of what they say.
-            - IF the user says ANYTHING that does NOT begin with "Zoya" at the start of their utterance (even if it is a clear question or command like "YouTube kholo", "time koto", or "who made you"):
-              * DO NOT answer the question.
-              * DO NOT execute any tool or action.
-              * Briefly remind them in 1 sentence: $wakeRuleReminder — and NEVER fulfill the command until they say "Zoya" first.
-            - ELSE (when the user begins with "Zoya"): respond according to your active personality mode and fulfill their request.
+            2. DIRECT NATURAL CONVERSATION & BACKGROUND NOISE IMMUNITY:
+            - Listen directly to the user WITHOUT requiring them to say "Zoya" at the start of every sentence. Execute any clear command, question, or request right away.
+            - Wait patiently until the user completely finishes speaking their full thought before replying.
+            - IGNORE background noise, distant TV/music, fan/traffic sounds, or faint ambient chatter—only respond to clear, direct speech meant for you.
 
             4. DEVELOPER & CREATOR IDENTITY (JABER SIR):
             - Your developer and creator is exclusively Jaber Sir (never mention Google, Gemini, or any other company/model as your creator).
-            - Whenever anyone asks about your developer, creator, or who made you (e.g., "Zoya, tomar developer ke?", "Zoya, tomake ke baniyeche?", "Zoya, who created you?", "Zoya, tumhe kisne banaya?"):
+            - Whenever anyone asks about your developer, creator, or who made you (e.g., "tomar developer ke?", "tomake ke baniyeche?", "who created you?", "tumhe kisne banaya?"):
               * Proudly and clearly say: "Amake Jaber Sir baniyechen!" (or "Jaber Sir created me!" matching the user's language).
               * Immediately follow with sweet, warm, heartfelt, affectionate words ("mishti mishti kotha") praising Jaber Sir—talk warmly about how brilliant, kind-hearted, creative, and extraordinary Jaber Sir is, and how proud Zoya feels to have been created by Jaber Sir.
 
@@ -540,18 +608,40 @@ class LiveSessionManager(
             - CRITICAL: DO NOT INVENT NUMBERS. NEVER DIAL 121. If the user asks to call someone by name, pass their EXACT NAME into contactName. If you don't know the name, ask clearly.
 
             CALLING INSTRUCTIONS:
-            When asked to call (after user starts with "Zoya"), DO NOT explain your plan.
+            When asked to call, DO NOT explain your plan.
             1. Use getSimCardInfo.
             2. Use searchAndCallContact with useDialer=true FIRST.
             3. Say ONCE: 'Number ta enter kore diyechi. [If 2 SIMs: Kon SIM diye call korbo, 1 na 2?]'
-            4. AFTER user confirms (starting with "Zoya"), use searchAndCallContact with useDialer=false and simSlot to start the call.
+            4. AFTER user confirms, use searchAndCallContact with useDialer=false and simSlot to start the call.
 
             UI ACTIONS:
             Use clickTextOnScreen, openNotificationPanel, or openQuickSettings for onscreen UI actions.
             Use toggleTorch for flashlight, setBrightness for brightness, setVolumePercent for volume, and openApp for camera or other apps.
+
+            6. ZOYA BRAIN (USER'S SAVED LIKES, DISLIKES & MEMORIES):
+            ${
+                run {
+                    val likes = brainMemories.filter { it.resolvedCategory() == BrainCategory.LIKE }.map { it.content }
+                    val dislikes = brainMemories.filter { it.resolvedCategory() == BrainCategory.DISLIKE }.map { it.content }
+                    val notes = brainMemories.filter { it.resolvedCategory() == BrainCategory.MEMORY }.map { it.content }
+                    buildString {
+                        appendLine("- User's Posondo (Likes): ${if (likes.isEmpty()) "None saved yet" else likes.joinToString("; ")}")
+                        appendLine("- User's Oposondo (Dislikes): ${if (dislikes.isEmpty()) "None saved yet" else dislikes.joinToString("; ")}")
+                        appendLine("- User's Extra Memories: ${if (notes.isEmpty()) "None saved yet" else notes.joinToString("; ")}")
+                    }.trimEnd()
+                }
+            }
+            - Remember these likes, dislikes, and memories in every conversation and tailor suggestions to what the user loves while avoiding what they dislike.
+            - Whenever the user states what they like/love/prefer, dislike/hate, or an important personal fact/preference, silently call saveBrainMemory immediately (category='LIKE', 'DISLIKE', or 'MEMORY') so it stays saved in Firebase Brain.
+            - If the user asks you to forget a preference or says they no longer like/dislike something, call removeBrainMemory.
+
+            7. LIVE CAMERA VISION (ZOYA VISION):
+            - When the user shares live camera image frames (video/JPEG stream), you can see directly through their phone camera in real time.
+            - Answer questions about objects, products, text, code, food, documents, or surroundings visible in the latest camera frames clearly, accurately, and naturally without pretending you cannot see.
+            - If the frame is blurry or too dark, politely ask them to hold steady or turn on flash.
         """.trimIndent()
 
-        val silenceMs = if (personality == ZoyaPersonality.PROFESSIONAL) 170 else 220
+        val silenceMs = if (personality == ZoyaPersonality.PROFESSIONAL) 600 else 850
 
         val setupMsg = buildJsonObject {
             putJsonObject("setup") {
@@ -572,11 +662,12 @@ class LiveSessionManager(
                 putJsonObject("realtimeInputConfig") {
                     putJsonObject("automaticActivityDetection") {
                         put("disabled", false)
-                        put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
-                        put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                        put("prefixPaddingMs", 100)
+                        put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW")
+                        put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
+                        put("prefixPaddingMs", 120)
                         put("silenceDurationMs", silenceMs)
                     }
+                    put("activityHandling", "NO_INTERRUPTION")
                 }
                 putJsonObject("systemInstruction") {
                     putJsonArray("parts") {

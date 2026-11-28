@@ -65,11 +65,18 @@ object VoicePreviewPlayer {
     private var activeTrack: AudioTrack? = null
     private var activeJob: Job? = null
 
+    fun sanitizeApiKey(raw: String): String {
+        return raw.trim()
+            .removeSurrounding("\"")
+            .removeSurrounding("'")
+            .replace(Regex("\\s+"), "")
+    }
+
     fun resolveApiKey(context: Context): String {
         val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
-        val saved = prefs.getString("api_key", "")?.trim() ?: ""
+        val saved = sanitizeApiKey(prefs.getString("api_key", "") ?: "")
         if (saved.isNotEmpty()) return saved
-        return BuildConfig.GEMINI_API_KEY.trim().takeIf {
+        return sanitizeApiKey(BuildConfig.GEMINI_API_KEY).takeIf {
             it.isNotEmpty() && it != "MY_GEMINI_API_KEY" && it != "YOUR_API_KEY"
         } ?: ""
     }
@@ -247,20 +254,41 @@ object VoicePreviewPlayer {
     }
 
     suspend fun testGeminiApiKey(apiKey: String): Result<String> = withContext(Dispatchers.IO) {
-        val cleaned = apiKey.trim()
+        val cleaned = sanitizeApiKey(apiKey)
         if (cleaned.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("Pehle API key paste karo."))
+        }
+        if (cleaned.startsWith("AQ.")) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Ye Vertex (AQ.) key hai — Google AI Studio se 'AIza...' wali key paste karo.")
+            )
         }
         try {
             val req = Request.Builder()
                 .url("https://generativelanguage.googleapis.com/v1beta/models?key=$cleaned")
+                .header("x-goog-api-key", cleaned)
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
                     Result.success("Key bilkul sahi kaam kar rahi hai!")
                 } else {
-                    Result.failure(IllegalStateException("Key invalid ya blocked hai (HTTP ${resp.code})."))
+                    val bodyStr = resp.body?.string().orEmpty()
+                    val apiMsg = try {
+                        json.parseToJsonElement(bodyStr)
+                            .jsonObject["error"]
+                            ?.jsonObject?.get("message")
+                            ?.jsonPrimitive?.content
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val reason = when (resp.code) {
+                        401 -> "Key unauthorized hai (HTTP 401). Google AI Studio se nayi 'AIza...' key banao."
+                        403 -> "Key blocked ya restricted hai (HTTP 403): ${apiMsg ?: "Restrictions hatao"}"
+                        400 -> "Key format galat hai (HTTP 400). Poori 'AIza...' key copy karo."
+                        else -> "Key test fail (HTTP ${resp.code})${if (!apiMsg.isNullOrBlank()) ": $apiMsg" else ""}"
+                    }
+                    Result.failure(IllegalStateException(reason))
                 }
             }
         } catch (e: Exception) {

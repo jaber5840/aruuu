@@ -1,0 +1,46 @@
+{
+  "entities": {
+    "BrainMemory": {
+      "title": "BrainMemory",
+      "description": "A remembered user like, dislike, or personal preference stored in Zoya's Brain.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the memory owner."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["LIKE", "DISLIKE", "MEMORY"],
+          "description": "Classification: LIKE (Posondo), DISLIKE (Oposondo), or MEMORY."
+        },
+        "content": {
+          "type": "string",
+          "description": "Concise preference or memory text (1-240 characters)."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["MANUAL", "VOICE"],
+          "description": "Whether saved manually in Yaadein UI or captured automatically by Zoya voice."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp populated via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp populated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "category", "content", "source", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/BrainMemory" },
+      "description": "User-scoped Zoya Brain memories storing Posondo (likes), Oposondo (dislikes), and personal facts."
+    }
+  }
+}

@@ -11,6 +11,9 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -35,11 +38,17 @@ class ZoyaForegroundService : Service() {
 
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
+    private var gainControl: AutomaticGainControl? = null
 
     lateinit var liveSessionManager: LiveSessionManager
     private lateinit var toolEngine: ToolExecutionEngine
 
     private var isRecording = false
+    private val silentFrame = ShortArray(320)
+    private var noiseFloorRms = 180.0
+    private var lastSpeechGateTime = 0L
 
     // Configuration for Gemini Live Audio (16kHz, Mono, PCM 16-bit)
     private val sampleRate = 16000
@@ -76,13 +85,14 @@ class ZoyaForegroundService : Service() {
     private fun isAudioPlaybackBusy(): Boolean {
         if (isWritingAudio || audioOutputQueue.isNotEmpty()) return true
         val lastTime = lastPlaybackActivityTime
-        return lastTime > 0L && (System.currentTimeMillis() - lastTime) < 220L
+        return lastTime > 0L && (System.currentTimeMillis() - lastTime) < 420L
     }
 
     override fun onCreate() {
         super.onCreate()
         try {
             activeService = this
+            ZoyaOverlayManager.setServiceActive(this, true)
             toolEngine = ToolExecutionEngine(this)
             
             val onAudioOut: (ByteArray) -> Unit = { audioData ->
@@ -165,7 +175,7 @@ class ZoyaForegroundService : Service() {
                         isWritingAudio = false
                     } else if (!isWritingAudio && audioOutputQueue.isEmpty()) {
                         val lastTime = lastPlaybackActivityTime
-                        if (lastTime == 0L || (System.currentTimeMillis() - lastTime) >= 220L) {
+                        if (lastTime == 0L || (System.currentTimeMillis() - lastTime) >= 420L) {
                             liveSessionManager.onAudioPlaybackDrained()
                         }
                     }
@@ -253,6 +263,21 @@ class ZoyaForegroundService : Service() {
                 return
             }
 
+            val sessionId = audioRecord!!.audioSessionId
+            try {
+                if (NoiseSuppressor.isAvailable()) {
+                    noiseSuppressor = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+                }
+                if (AcousticEchoCanceler.isAvailable()) {
+                    echoCanceler = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
+                }
+                if (AutomaticGainControl.isAvailable()) {
+                    gainControl = AutomaticGainControl.create(sessionId)?.apply { enabled = true }
+                }
+            } catch (e: Exception) {
+                Log.w("ZoyaDiagnostic", "AudioEffect setup warning: ${e.message}")
+            }
+
             audioRecord?.startRecording()
             isRecording = true
 
@@ -289,13 +314,37 @@ class ZoyaForegroundService : Service() {
 
     private fun processAudio(buffer: ShortArray, length: Int) {
         val state = liveSessionManager.zoyaState.value
-        
+
         if (state != ZoyaState.IDLE) {
-            // Do NOT listen to or send user's voice while Zoya is speaking or draining audio
+            // Strictly ignore user's mic while Zoya is speaking or speaker is draining
             if (state == ZoyaState.SPEAKING || isAudioPlaybackBusy()) {
+                lastSpeechGateTime = 0L
                 return
             }
-            liveSessionManager.sendAudioData(buffer, length)
+
+            var sumSq = 0.0
+            for (i in 0 until length) {
+                val sample = buffer[i].toDouble()
+                sumSq += sample * sample
+            }
+            val rms = kotlin.math.sqrt(sumSq / length.coerceAtLeast(1))
+            val now = System.currentTimeMillis()
+            val triggerThreshold = maxOf(340.0, noiseFloorRms * 2.4)
+
+            if (rms >= triggerThreshold) {
+                lastSpeechGateTime = now
+                liveSessionManager.sendAudioData(buffer, length)
+            } else {
+                // Slowly adapt ambient background noise floor when quiet
+                noiseFloorRms = (noiseFloorRms * 0.96 + rms * 0.04).coerceIn(110.0, 450.0)
+                if (lastSpeechGateTime > 0L && (now - lastSpeechGateTime) < 700L) {
+                    // Keep speech tail intact during short pauses between words
+                    liveSessionManager.sendAudioData(buffer, length)
+                } else if (length == silentFrame.size) {
+                    // Send clean digital silence so background noise does not trigger Gemini VAD
+                    liveSessionManager.sendAudioData(silentFrame, length)
+                }
+            }
         } else {
             // Reconnect if it disconnected unexpectedly
             val now = System.currentTimeMillis()
@@ -319,20 +368,33 @@ class ZoyaForegroundService : Service() {
     }
 
     fun sendTextMessage(text: String) {
-        liveSessionManager.sendTextMessage(text)
+        if (::liveSessionManager.isInitialized) {
+            liveSessionManager.sendTextMessage(text)
+        }
+    }
+
+    fun sendVisionFrame(jpegBytes: ByteArray) {
+        if (::liveSessionManager.isInitialized) {
+            liveSessionManager.sendVideoFrame(jpegBytes)
+        }
     }
 
     fun reconnectSession() {
-        liveSessionManager.startSession()
+        if (::liveSessionManager.isInitialized) {
+            liveSessionManager.startSession()
+        }
     }
 
     fun refreshSession() {
-        liveSessionManager.restartSessionWithUpdatedSettings()
+        if (::liveSessionManager.isInitialized) {
+            liveSessionManager.restartSessionWithUpdatedSettings()
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         activeService = null
+        ZoyaOverlayManager.setServiceActive(this, false)
         isRecording = false
         isAudioPlaybackActive = false
         isWritingAudio = false
@@ -342,6 +404,12 @@ class ZoyaForegroundService : Service() {
         ZoyaOverlayManager.updateState(ZoyaState.IDLE)
         onStateChange?.invoke(currentState)
         audioOutputQueue.clear()
+        try { noiseSuppressor?.release() } catch (_: Exception) {}
+        try { echoCanceler?.release() } catch (_: Exception) {}
+        try { gainControl?.release() } catch (_: Exception) {}
+        noiseSuppressor = null
+        echoCanceler = null
+        gainControl = null
         try { audioRecord?.stop() } catch (e: Exception) {}
         try { audioRecord?.release() } catch (e: Exception) {}
         try { audioTrack?.stop() } catch (e: Exception) {}
