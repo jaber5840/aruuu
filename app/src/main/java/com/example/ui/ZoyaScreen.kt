@@ -1,97 +1,160 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.Context
 import android.content.Intent
-import android.os.Build
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.BuildConfig
 import com.example.ZoyaForegroundService
+import com.example.live.EmotionalTone
 import com.example.live.ZoyaState
-import kotlinx.coroutines.delay
+import com.example.update.GitHubUpdateChecker
+import com.example.update.UpdateCheckResult
 import kotlinx.coroutines.launch
+import com.example.ui.theme.AmberWarm
+import com.example.ui.theme.AuroraTeal
+import com.example.ui.theme.AuroraViolet
+import com.example.ui.theme.CardBottomShade
+import com.example.ui.theme.CardTopHighlight
+import com.example.ui.theme.CrimsonSoft
+import com.example.ui.theme.DockSurface
+import com.example.ui.theme.EmeraldGlow
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.ObsidianDeep
+import com.example.ui.theme.ObsidianElevated
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.ObsidianSurfaceVariant
+import com.example.ui.theme.PearlWhite
+import com.example.ui.theme.RoseSilk
+import com.example.ui.theme.SilverMuted
+import com.example.ui.theme.SkyGlowDeep
+import com.example.ui.theme.SkyGlowLight
+import com.example.ui.theme.SkyGlowPrimary
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.border
+private enum class ZoyaTab {
+    HOME,
+    TOOLS,
+    PERSONA,
+    CHAT
+}
 
-import androidx.compose.foundation.BorderStroke
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.TextField
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.collectAsState
-
-import android.content.Context
-import android.net.Uri
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
-
-
+private data class QuickToolAction(
+    val label: String,
+    val subtitle: String,
+    val command: String,
+    val icon: ImageVector
+)
 
 @Composable
 fun ZoyaScreen() {
-    val navController = rememberNavController()
-
-    NavHost(navController = navController, startDestination = "home") {
-        composable("home") {
-            HomeScreen(
-                onNavigateToChat = { navController.navigate("chat") }
-            )
-        }
-        composable("chat") {
-            ChatScreen(
-                onNavigateBack = { navController.popBackStack() }
-            )
-        }
-    }
-}
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-fun HomeScreen(onNavigateToChat: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE) }
     val buildConfigKey = remember {
-        com.example.BuildConfig.GEMINI_API_KEY.trim().takeIf {
+        BuildConfig.GEMINI_API_KEY.trim().takeIf {
             it.isNotEmpty() && it != "MY_GEMINI_API_KEY" && it != "YOUR_API_KEY"
         } ?: ""
     }
@@ -99,568 +162,1496 @@ fun HomeScreen(onNavigateToChat: () -> Unit) {
         mutableStateOf((prefs.getString("api_key", "") ?: "").trim().ifEmpty { buildConfigKey })
     }
     var showApiKeyDialog by remember { mutableStateOf(apiKey.isEmpty()) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var updateResult by remember { mutableStateOf<UpdateCheckResult>(UpdateCheckResult.Idle) }
+    var availableUpdateTag by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+    var currentTab by remember { mutableStateOf(ZoyaTab.HOME) }
     val zoyaState by ZoyaForegroundService.stateFlow.collectAsState()
     var serviceStarted by remember { mutableStateOf(ZoyaForegroundService.activeService != null) }
+    var promptDraft by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
 
-    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    fun triggerUpdateCheck(autoShowOnlyIfAvailable: Boolean = false) {
+        if (!autoShowOnlyIfAvailable) {
+            showUpdateDialog = true
+            updateResult = UpdateCheckResult.Loading
+        }
+        coroutineScope.launch {
+            val res = GitHubUpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+            updateResult = res
+            if (res is UpdateCheckResult.Success && res.release.isUpdateAvailable) {
+                availableUpdateTag = res.release.tagName
+                showUpdateDialog = true
+            } else if (res is UpdateCheckResult.Success) {
+                availableUpdateTag = null
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        triggerUpdateCheck(autoShowOnlyIfAvailable = true)
+    }
+
+    val emotionalToneState = ZoyaForegroundService.activeService?.liveSessionManager?.emotionalTone?.collectAsState()
+    val currentEmotion = emotionalToneState?.value ?: EmotionalTone.NEUTRAL
+
+    BackHandler(enabled = currentTab != ZoyaTab.HOME) {
+        currentTab = ZoyaTab.HOME
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        if (permissions[android.Manifest.permission.RECORD_AUDIO] == true) {
+        if (permissions[Manifest.permission.RECORD_AUDIO] == true) {
             val intent = Intent(context, ZoyaForegroundService::class.java)
             ContextCompat.startForegroundService(context, intent)
             serviceStarted = true
         } else {
-            android.widget.Toast.makeText(context, "Microphone permission is required!", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Microphone permission is required", Toast.LENGTH_SHORT).show()
         }
     }
 
-    androidx.compose.material3.Scaffold(
-        topBar = {
-            androidx.compose.material3.TopAppBar(
-                title = { Text("Z.O.Y.A.", color = Color.White, fontWeight = FontWeight.Light, fontSize = 24.sp, letterSpacing = 2.sp) },
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent
-                ),
-                actions = {
-                    androidx.compose.material3.IconButton(
-                        onClick = { showMenu = !showMenu },
-                        modifier = Modifier
-                            .background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
-                    ) {
-                        Text("⚙", color = Color.White, fontSize = 20.sp)
-                    }
-                    androidx.compose.material3.DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false },
-                        modifier = Modifier
-                            .background(Color(0xFF1E1E2E).copy(alpha = 0.9f))
-                            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
-                    ) {
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("View Logs", color = Color.White) },
-                            onClick = {
-                                showMenu = false
-                                onNavigateToChat()
-                            }
-                        )
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("API Key Settings", color = Color.White) },
-                            onClick = {
-                                showMenu = false
-                                showApiKeyDialog = true
-                            }
-                        )
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("Accessibility Settings (Auto-Click)", color = Color.White) },
-                            onClick = {
-                                showMenu = false
-                                val intent = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                context.startActivity(intent)
-                            }
-                        )
-                    }
-                }
+    fun launchZoyaService() {
+        val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val hasContacts = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        val hasPhone = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+
+        if (hasMic && hasContacts && hasPhone) {
+            val intent = Intent(context, ZoyaForegroundService::class.java)
+            ContextCompat.startForegroundService(context, intent)
+            serviceStarted = true
+        } else {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.RECORD_AUDIO,
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.CALL_PHONE
+                )
             )
-        },
-        containerColor = Color.Transparent
-    ) { paddingValues ->
+        }
+    }
+
+    fun handleCenterMicTap() {
+        when {
+            apiKey.isEmpty() -> showApiKeyDialog = true
+            !serviceStarted -> launchZoyaService()
+            zoyaState == ZoyaState.IDLE -> {
+                val active = ZoyaForegroundService.activeService
+                if (active != null) active.reconnectSession() else launchZoyaService()
+            }
+            else -> {
+                context.stopService(Intent(context, ZoyaForegroundService::class.java))
+                serviceStarted = false
+            }
+        }
+    }
+
+    fun sendCommandOrWake(command: String) {
+        val normalized = command.trim()
+        if (normalized.isEmpty()) return
+        val activeService = ZoyaForegroundService.activeService
+        if (activeService != null && zoyaState != ZoyaState.IDLE) {
+            activeService.sendTextMessage(normalized)
+            Toast.makeText(context, "Sent to Zoya", Toast.LENGTH_SHORT).show()
+        } else if (apiKey.isEmpty()) {
+            showApiKeyDialog = true
+        } else {
+            launchZoyaService()
+            Toast.makeText(context, "Waking Zoya...", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        ObsidianAuroraBackdrop(state = zoyaState)
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    androidx.compose.ui.graphics.Brush.radialGradient(
-                        colors = listOf(Color(0xFF1A1A2E), Color(0xFF0F0F1A)),
-                        radius = 1500f
-                    )
-                )
-                .padding(paddingValues),
-            contentAlignment = Alignment.Center
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+            contentAlignment = Alignment.TopCenter
         ) {
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .padding(24.dp)
-                    .background(
-                        color = Color.White.copy(alpha = 0.05f),
-                        shape = RoundedCornerShape(32.dp)
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = Color.White.copy(alpha = 0.15f),
-                        shape = RoundedCornerShape(32.dp)
-                    )
-                    .padding(32.dp)
+                    .fillMaxSize()
+                    .widthIn(max = 560.dp)
             ) {
-                Spacer(modifier = Modifier.height(20.dp))
-                
-                ZoyaOrb(state = zoyaState)
-                
-                Spacer(modifier = Modifier.height(60.dp))
-
-                if (!serviceStarted) {
-                    if (apiKey.isEmpty()) {
-                        androidx.compose.material3.Button(
-                            modifier = Modifier.testTag("setup_api_button"),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = Color.White.copy(alpha = 0.1f),
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(24.dp),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                            onClick = {
-                                showApiKeyDialog = true
-                            }
-                        ) {
-                            Text("Setup API Key", fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
-                        }
-                    } else {
-                        androidx.compose.material3.Button(
-                            modifier = Modifier.testTag("start_zoya_button"),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = Color.White.copy(alpha = 0.1f),
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(24.dp),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                            onClick = {
-                                val hasMic = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                                val hasContacts = ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                                val hasPhone = ContextCompat.checkSelfPermission(context, android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                                
-                                if (hasMic && hasContacts && hasPhone) {
-                                    val intent = Intent(context, ZoyaForegroundService::class.java)
-                                    ContextCompat.startForegroundService(context, intent)
-                                    serviceStarted = true
-                                } else {
-                                    permissionLauncher.launch(
-                                        arrayOf(
-                                            android.Manifest.permission.RECORD_AUDIO,
-                                            android.Manifest.permission.READ_CONTACTS,
-                                            android.Manifest.permission.CALL_PHONE
-                                        )
-                                    )
+                // Main Content Area above the Floating Dock
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    when (currentTab) {
+                        ZoyaTab.HOME -> HomeTabContent(
+                            zoyaState = zoyaState,
+                            serviceStarted = serviceStarted,
+                            currentEmotion = currentEmotion,
+                            promptDraft = promptDraft,
+                            onPromptChange = { promptDraft = it },
+                            onSendPrompt = {
+                                val text = promptDraft.trim()
+                                if (text.isNotEmpty()) {
+                                    sendCommandOrWake(text)
+                                    promptDraft = ""
                                 }
-                            }
-                        ) {
-                            Text("Initialize Z.O.Y.A.", fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
-                        }
-                    }
-                } else if (zoyaState == ZoyaState.IDLE) {
-                    androidx.compose.material3.Button(
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = Color.White.copy(alpha = 0.1f),
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                        onClick = {
-                            val service = ZoyaForegroundService.activeService
-                            if (service != null) {
-                                service.reconnectSession()
-                            } else {
-                                val intent = Intent(context, ZoyaForegroundService::class.java)
-                                ContextCompat.startForegroundService(context, intent)
-                            }
-                        }
-                    ) {
-                        Text("Reconnect Uplink", fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
-                    }
-                    
-                    Spacer(modifier = Modifier.height(16.dp))
-                    
-                    androidx.compose.material3.Button(
-                        onClick = {
-                            val intent = Intent(context, ZoyaForegroundService::class.java)
-                            context.stopService(intent)
-                            serviceStarted = false
-                        },
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFE53935).copy(alpha = 0.2f),
-                            contentColor = Color(0xFFEF9A9A)
-                        ),
-                        border = BorderStroke(1.dp, Color(0xFFE53935).copy(alpha = 0.3f)),
-                        shape = RoundedCornerShape(24.dp)
-                    ) {
-                        Text("Terminate Session", fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
-                    }
-                } else {
-                    Text(
-                        text = when (zoyaState) {
-                            ZoyaState.LISTENING -> "Listening • Say \"Zoya\" first"
-                            ZoyaState.THINKING -> "Processing Data..."
-                            ZoyaState.SPEAKING -> "Speaking • Mic Muted"
-                            else -> ""
-                        },
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 17.sp,
-                        modifier = Modifier
-                            .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(16.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
-                            .padding(horizontal = 24.dp, vertical = 12.dp)
-                    )
+                            },
+                            onTriggerCommand = { cmd -> sendCommandOrWake(cmd) },
+                            showMenu = showMenu,
+                            onToggleMenu = { showMenu = it },
+                            onOpenApiKey = { showApiKeyDialog = true },
+                            onOpenAccessibility = {
+                                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                context.startActivity(intent)
+                            },
+                            onCheckUpdates = { triggerUpdateCheck() },
+                            availableUpdateTag = availableUpdateTag,
+                            onNavigateToChat = { currentTab = ZoyaTab.CHAT }
+                        )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                        ZoyaTab.TOOLS -> ToolsTabContent(
+                            onRunCommand = { cmd -> sendCommandOrWake(cmd) },
+                            onOpenAccessibility = {
+                                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                context.startActivity(intent)
+                            },
+                            onOpenApiKey = { showApiKeyDialog = true },
+                            onCheckUpdates = { triggerUpdateCheck() }
+                        )
 
-                    Text(
-                        text = "Start every command with \"Zoya\"",
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontSize = 12.sp
-                    )
-                    
-                    Spacer(modifier = Modifier.height(20.dp))
-                    
-                    androidx.compose.material3.Button(
-                        onClick = {
-                            val intent = Intent(context, ZoyaForegroundService::class.java)
-                            context.stopService(intent)
-                            serviceStarted = false
-                        },
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFE53935).copy(alpha = 0.2f),
-                            contentColor = Color(0xFFEF9A9A)
-                        ),
-                        border = BorderStroke(1.dp, Color(0xFFE53935).copy(alpha = 0.3f)),
-                        shape = RoundedCornerShape(24.dp)
-                    ) {
-                        Text("Disconnect", fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
+                        ZoyaTab.PERSONA -> PersonaTabContent(
+                            currentEmotion = currentEmotion,
+                            zoyaState = zoyaState,
+                            onTestPrompt = { cmd -> sendCommandOrWake(cmd) },
+                            onOpenApiKey = { showApiKeyDialog = true },
+                            onCheckUpdates = { triggerUpdateCheck() }
+                        )
+
+                        ZoyaTab.CHAT -> ChatTabContent(
+                            currentState = zoyaState,
+                            promptDraft = promptDraft,
+                            onPromptChange = { promptDraft = it },
+                            onSendPrompt = {
+                                val text = promptDraft.trim()
+                                if (text.isNotEmpty()) {
+                                    sendCommandOrWake(text)
+                                    promptDraft = ""
+                                }
+                            },
+                            onReconnect = {
+                                val active = ZoyaForegroundService.activeService
+                                if (active != null) active.reconnectSession() else launchZoyaService()
+                            }
+                        )
                     }
                 }
+
+                // Signature Floating Bottom Curved Dock with Protruding Center Mic FAB
+                BottomFloatingDock(
+                    currentTab = currentTab,
+                    zoyaState = zoyaState,
+                    serviceStarted = serviceStarted,
+                    apiKeyMissing = apiKey.isEmpty(),
+                    onSelectTab = { currentTab = it },
+                    onCenterMicClick = { handleCenterMicTap() }
+                )
             }
         }
-    }    
+    }
+
     if (showApiKeyDialog) {
         var tempKey by remember { mutableStateOf(apiKey) }
         AlertDialog(
+            containerColor = ObsidianElevated,
+            titleContentColor = PearlWhite,
+            textContentColor = SilverMuted,
             onDismissRequest = { showApiKeyDialog = false },
-            title = { Text("Gemini API Key") },
+            title = {
+                Text(
+                    text = "Gemini API Key",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PearlWhite
+                )
+            },
             text = {
                 Column {
-                    Text("Enter your Gemini API key to use Z.O.Y.A.")
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Enter your Gemini API key to activate Zoya.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SilverMuted
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
                     TextField(
                         value = tempKey,
                         onValueChange = { tempKey = it },
                         placeholder = { Text("AIza...") },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
                         trailingIcon = {
                             if (tempKey.isNotEmpty()) {
-                                androidx.compose.material3.IconButton(onClick = { tempKey = "" }) {
-                                    androidx.compose.material3.Icon(
-                                        imageVector = Icons.Filled.Clear,
-                                        contentDescription = "Clear text"
+                                IconButton(onClick = { tempKey = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Clear,
+                                        contentDescription = "Clear key"
                                     )
                                 }
                             }
                         }
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Get your API key here",
-                        color = Color(0xFF00B0FF),
-                        modifier = Modifier.clickable {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/app/apikey"))
-                            context.startActivity(intent)
-                        }
+                        text = "Get your API key from Google AI Studio",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SkyGlowLight,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/app/apikey"))
+                                context.startActivity(intent)
+                            }
+                            .padding(vertical = 4.dp)
                     )
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        prefs.edit().putString("api_key", tempKey).apply()
-                        apiKey = tempKey
+                        val cleaned = tempKey.trim()
+                        prefs.edit().putString("api_key", cleaned).apply()
+                        apiKey = cleaned
                         showApiKeyDialog = false
                     }
                 ) {
-                    Text("Save")
+                    Text("Save", color = SkyGlowLight)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showApiKeyDialog = false }) {
-                    Text("Cancel")
+                    Text("Cancel", color = SilverMuted)
                 }
             }
         )
     }
 
+    if (showUpdateDialog) {
+        GitHubUpdateDialog(
+            result = updateResult,
+            onRetry = { triggerUpdateCheck() },
+            onOpenUrl = { url ->
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            },
+            onDismiss = { showUpdateDialog = false }
+        )
+    }
 }
 
+@Composable
+private fun HomeTabContent(
+    zoyaState: ZoyaState,
+    serviceStarted: Boolean,
+    currentEmotion: EmotionalTone,
+    promptDraft: String,
+    onPromptChange: (String) -> Unit,
+    onSendPrompt: () -> Unit,
+    onTriggerCommand: (String) -> Unit,
+    showMenu: Boolean,
+    onToggleMenu: (Boolean) -> Unit,
+    onOpenApiKey: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    availableUpdateTag: String?,
+    onNavigateToChat: () -> Unit
+) {
+    val calendar = remember { Calendar.getInstance() }
+    val dayNumber = remember { SimpleDateFormat("d", Locale.getDefault()).format(calendar.time) }
+    val dayMonthText = remember { SimpleDateFormat("EEE, MMM", Locale.getDefault()).format(calendar.time) }
+    val timeText = remember { SimpleDateFormat("hh:mm", Locale.getDefault()).format(calendar.time) }
+    val amPmText = remember { SimpleDateFormat("a", Locale.getDefault()).format(calendar.time) }
 
+    val stateAccent by animateColorAsState(
+        targetValue = when (zoyaState) {
+            ZoyaState.IDLE -> SkyGlowLight
+            ZoyaState.LISTENING -> SkyGlowPrimary
+            ZoyaState.THINKING -> AmberWarm
+            ZoyaState.SPEAKING -> EmeraldGlow
+        },
+        animationSpec = tween(400),
+        label = "homeAccent"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Top Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (serviceStarted && zoyaState != ZoyaState.IDLE) stateAccent else SilverMuted.copy(alpha = 0.5f))
+                )
+                Text(
+                    text = "Zoya",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PearlWhite
+                )
+                Surface(
+                    color = ObsidianSurfaceVariant.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, SkyGlowPrimary.copy(alpha = 0.28f))
+                ) {
+                    Text(
+                        text = "Jaber Sir",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SkyGlowLight,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (availableUpdateTag != null) {
+                    Surface(
+                        color = EmeraldGlow.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, EmeraldGlow.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onCheckUpdates)
+                    ) {
+                        Text(
+                            text = "Update $availableUpdateTag",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldGlow,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Box {
+                    Surface(
+                        color = ObsidianSurfaceVariant.copy(alpha = 0.8f),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, HairlineBorder)
+                    ) {
+                        IconButton(
+                            onClick = { onToggleMenu(true) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Settings",
+                                tint = PearlWhite
+                            )
+                        }
+                    }
+
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { onToggleMenu(false) },
+                    modifier = Modifier
+                        .background(ObsidianElevated)
+                        .border(1.dp, HairlineBorder, RoundedCornerShape(16.dp))
+                ) {
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Chat, null, tint = SkyGlowLight) },
+                        text = { Text("Logs & Chat", color = PearlWhite) },
+                        onClick = {
+                            onToggleMenu(false)
+                            onNavigateToChat()
+                        }
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Key, null, tint = SkyGlowLight) },
+                        text = { Text("API Key Settings", color = PearlWhite) },
+                        onClick = {
+                            onToggleMenu(false)
+                            onOpenApiKey()
+                        }
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.AccessibilityNew, null, tint = SkyGlowLight) },
+                        text = { Text("Accessibility Auto-Click", color = PearlWhite) },
+                        onClick = {
+                            onToggleMenu(false)
+                            onOpenAccessibility()
+                        }
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.SystemUpdate, null, tint = SkyGlowLight) },
+                        text = {
+                            Text(
+                                text = if (availableUpdateTag != null) "Update Available ($availableUpdateTag)" else "Check for Updates",
+                                color = if (availableUpdateTag != null) EmeraldGlow else PearlWhite
+                            )
+                        },
+                        onClick = {
+                            onToggleMenu(false)
+                            onCheckUpdates()
+                        }
+                    )
+                }
+            }
+            }
+        }
+
+        // Centerpiece Orb + Wake-Word Status
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            ZoyaAuraCore(state = zoyaState)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = when {
+                    !serviceStarted -> "Tap the mic below to wake Zoya"
+                    zoyaState == ZoyaState.LISTENING -> "Listening • Say \"Zoya\" first"
+                    zoyaState == ZoyaState.THINKING -> "Thinking..."
+                    zoyaState == ZoyaState.SPEAKING -> "Speaking • Mic Muted"
+                    else -> "Disconnected • Tap mic to reconnect"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = stateAccent
+            )
+        }
+
+        // Lower Reference Bento Section (3 Pills + 3 Squircle Cards + Capsule Input)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Row 1: 3 Tactile Pill Buttons (Gaane, Creator, Torch)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SoftClayPillButton(
+                    label = "Gaane",
+                    icon = Icons.Rounded.MusicNote,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onTriggerCommand("Zoya, play a relaxing song") }
+                )
+                SoftClayPillButton(
+                    label = "Creator",
+                    icon = Icons.Rounded.AutoAwesome,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onTriggerCommand("Zoya, tomar developer ke?") }
+                )
+                SoftClayPillButton(
+                    label = "Torch",
+                    icon = Icons.Rounded.FlashlightOn,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onTriggerCommand("Zoya, turn on torch") }
+                )
+            }
+
+            // Row 2: 3 Square Squircle Cards (Time/Mic, Aaj, Mood)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Card 1: Somoy / Voice Status
+                SoftClayBentoCard(
+                    modifier = Modifier.weight(1f),
+                    onClick = { onTriggerCommand("Zoya, kemon acho?") }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (zoyaState == ZoyaState.SPEAKING) Icons.Rounded.MicOff else Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = SilverMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Somoy",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SilverMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = timeText,
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
+                        color = PearlWhite,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (zoyaState == ZoyaState.SPEAKING) "Mic Muted" else "$amPmText • Ready",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SilverMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WaterDrop,
+                            contentDescription = null,
+                            tint = stateAccent,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (serviceStarted) zoyaState.name.lowercase().replaceFirstChar { it.uppercase() } else "Standby",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SilverMuted
+                        )
+                    }
+                }
+
+                // Card 2: Aaj (Today)
+                SoftClayBentoCard(
+                    modifier = Modifier.weight(1f),
+                    onClick = { onTriggerCommand("Zoya, ajker tarikh koto?") }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarToday,
+                            contentDescription = null,
+                            tint = SilverMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Aaj",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SilverMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = dayNumber,
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                        color = PearlWhite
+                    )
+                    Text(
+                        text = dayMonthText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SilverMuted,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                // Card 3: Mood (with heart watermark like reference)
+                SoftClayBentoCard(
+                    modifier = Modifier.weight(1f),
+                    onClick = { onTriggerCommand("Zoya, amar mood ta bhalo kore dao") }
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = RoseSilk.copy(alpha = 0.20f),
+                            modifier = Modifier
+                                .size(62.dp)
+                                .align(Alignment.CenterEnd)
+                                .offset(x = 6.dp, y = 12.dp)
+                        )
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Favorite,
+                                    contentDescription = null,
+                                    tint = RoseSilk.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Mood",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = SilverMuted
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = when (currentEmotion) {
+                                    EmotionalTone.NEUTRAL -> "Pyaar..."
+                                    EmotionalTone.HAPPY -> "Khushi"
+                                    EmotionalTone.SAD -> "Gentle"
+                                    EmotionalTone.STRESSED -> "Calm"
+                                    EmotionalTone.TIRED -> "Cozy"
+                                    EmotionalTone.GRATEFUL -> "Sweet"
+                                },
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                                color = PearlWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = when (currentEmotion) {
+                                    EmotionalTone.NEUTRAL -> "Sab bhalo"
+                                    else -> currentEmotion.label
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SilverMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                        }
+                    }
+                }
+            }
+
+            // Row 3: Capsule Prompt Input Bar ("Zoya se kuch bhi poochho...")
+            PromptCapsuleBar(
+                value = promptDraft,
+                onValueChange = onPromptChange,
+                onSend = onSendPrompt
+            )
+        }
+    }
+}
 
 @Composable
-fun ZoyaOrb(state: ZoyaState) {
-    val radiusScale = remember { Animatable(1f) }
-    val glowAlpha = remember { Animatable(0.5f) }
-    val rotateAngle = remember { Animatable(0f) }
-    
-    // Ring rotations
-    val ring1Angle = remember { Animatable(0f) }
-    val ring2Angle = remember { Animatable(120f) }
-    val ring3Angle = remember { Animatable(240f) }
-    val ring4Angle = remember { Animatable(45f) }
+private fun SoftClayPillButton(
+    label: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = Color.Transparent,
+        border = BorderStroke(
+            1.dp,
+            Brush.verticalGradient(
+                listOf(PearlWhite.copy(alpha = 0.16f), PearlWhite.copy(alpha = 0.03f))
+            )
+        ),
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.verticalGradient(listOf(CardTopHighlight, CardBottomShade)),
+                RoundedCornerShape(50)
+            )
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = SkyGlowLight,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = PearlWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
 
-    LaunchedEffect(state) {
-        when (state) {
-            ZoyaState.IDLE -> {
-                radiusScale.animateTo(1f, animationSpec = tween(1000))
-                glowAlpha.animateTo(
-                    targetValue = 0.4f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(2500, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
+@Composable
+private fun SoftClayBentoCard(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            1.dp,
+            Brush.verticalGradient(
+                listOf(PearlWhite.copy(alpha = 0.14f), PearlWhite.copy(alpha = 0.03f))
+            )
+        ),
+        modifier = modifier
+            .clip(RoundedCornerShape(26.dp))
+            .background(
+                Brush.verticalGradient(listOf(CardTopHighlight, CardBottomShade)),
+                RoundedCornerShape(26.dp)
+            )
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PromptCapsuleBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSend: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = Color.Transparent,
+        border = BorderStroke(
+            1.dp,
+            Brush.verticalGradient(
+                listOf(PearlWhite.copy(alpha = 0.15f), PearlWhite.copy(alpha = 0.04f))
+            )
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.verticalGradient(listOf(ObsidianSurfaceVariant, CardBottomShade)),
+                RoundedCornerShape(50)
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 16.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = SilverMuted,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = "Zoya se kuch bhi poochho...",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = SilverMuted.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = PearlWhite),
+                    cursorBrush = SolidColor(SkyGlowLight),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-            ZoyaState.LISTENING -> {
-                radiusScale.animateTo(1.1f, animationSpec = tween(500))
-                glowAlpha.animateTo(
-                    targetValue = 0.8f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(800, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
+            Spacer(modifier = Modifier.width(6.dp))
+            Surface(
+                color = ObsidianElevated,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, PearlWhite.copy(alpha = 0.12f))
+            ) {
+                IconButton(
+                    onClick = onSend,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = "Send to Zoya",
+                        tint = SkyGlowLight,
+                        modifier = Modifier.size(18.dp)
                     )
-                )
-            }
-            ZoyaState.THINKING -> {
-                radiusScale.animateTo(1.05f, animationSpec = tween(400))
-                glowAlpha.animateTo(
-                    targetValue = 0.6f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(1200, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
-                    )
-                )
-            }
-            ZoyaState.SPEAKING -> {
-                radiusScale.animateTo(1.2f, animationSpec = tween(200))
-                glowAlpha.animateTo(
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(300, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
-                    )
-                )
+                }
             }
         }
     }
+}
 
-    // Continuous rotation for rings
-    LaunchedEffect(Unit) {
-        launch {
-            ring1Angle.animateTo(
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(6000, easing = androidx.compose.animation.core.LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                )
-            )
-        }
-        launch {
-            ring2Angle.animateTo(
-                targetValue = 360f + 120f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(7000, easing = androidx.compose.animation.core.LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                )
-            )
-        }
-        launch {
-            ring3Angle.animateTo(
-                targetValue = 360f + 240f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(5500, easing = androidx.compose.animation.core.LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                )
-            )
-        }
-        launch {
-            ring4Angle.animateTo(
-                targetValue = -360f + 45f, // reverse rotation
-                animationSpec = infiniteRepeatable(
-                    animation = tween(8000, easing = androidx.compose.animation.core.LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                )
-            )
-        }
+@Composable
+private fun BottomFloatingDock(
+    currentTab: ZoyaTab,
+    zoyaState: ZoyaState,
+    serviceStarted: Boolean,
+    apiKeyMissing: Boolean,
+    onSelectTab: (ZoyaTab) -> Unit,
+    onCenterMicClick: () -> Unit
+) {
+    val isSpeaking = zoyaState == ZoyaState.SPEAKING
+    val isActive = serviceStarted && zoyaState != ZoyaState.IDLE
+
+    val centerTopColor = when {
+        isSpeaking -> EmeraldGlow
+        isActive -> AuroraViolet
+        else -> SkyGlowLight
+    }
+    val centerBottomColor = when {
+        isSpeaking -> AuroraTeal
+        isActive -> SkyGlowDeep
+        else -> SkyGlowPrimary
+    }
+
+    val centerTag = when {
+        apiKeyMissing -> "setup_api_button"
+        !serviceStarted -> "start_zoya_button"
+        zoyaState == ZoyaState.IDLE -> "reconnect_button"
+        else -> "disconnect_button"
     }
 
     Box(
-        modifier = Modifier.size(280.dp),
-        contentAlignment = Alignment.Center
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseRadius = size.minDimension / 4f
-            val currentRadius = baseRadius * radiusScale.value
-            
-            // Core colors based on state
-            val coreInnerColor = when (state) {
-                ZoyaState.IDLE -> Color(0xFF80D8FF)
-                ZoyaState.LISTENING -> Color(0xFFB388FF)
-                ZoyaState.THINKING -> Color(0xFFFFD180)
-                ZoyaState.SPEAKING -> Color(0xFF69F0AE)
-                else -> Color.LightGray
+        // Floating Dock Container
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = Color.Transparent,
+            border = BorderStroke(
+                1.dp,
+                Brush.verticalGradient(
+                    listOf(PearlWhite.copy(alpha = 0.16f), PearlWhite.copy(alpha = 0.04f))
+                )
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .clip(RoundedCornerShape(32.dp))
+                .background(
+                    Brush.verticalGradient(listOf(ObsidianSurfaceVariant, DockSurface)),
+                    RoundedCornerShape(32.dp)
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DockNavItem(
+                    label = "Home",
+                    icon = Icons.Rounded.Home,
+                    selected = currentTab == ZoyaTab.HOME,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectTab(ZoyaTab.HOME) }
+                )
+                DockNavItem(
+                    label = "Tools",
+                    icon = Icons.Rounded.GridView,
+                    selected = currentTab == ZoyaTab.TOOLS,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectTab(ZoyaTab.TOOLS) }
+                )
+
+                // Space reserved for protruding center mic button
+                Spacer(modifier = Modifier.width(74.dp))
+
+                DockNavItem(
+                    label = "Yaadein",
+                    icon = Icons.Rounded.Psychology,
+                    selected = currentTab == ZoyaTab.PERSONA,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectTab(ZoyaTab.PERSONA) }
+                )
+                DockNavItem(
+                    label = "Chat",
+                    icon = Icons.AutoMirrored.Rounded.Chat,
+                    selected = currentTab == ZoyaTab.CHAT,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("logs_button"),
+                    onClick = { onSelectTab(ZoyaTab.CHAT) }
+                )
             }
-            
-            val coreOuterColor = when (state) {
-                ZoyaState.IDLE -> Color(0xFF00B0FF)
-                ZoyaState.LISTENING -> Color(0xFF651FFF)
-                ZoyaState.THINKING -> Color(0xFFFF9100)
-                ZoyaState.SPEAKING -> Color(0xFF00E676)
-                else -> Color.Gray
-            }
+        }
 
-            // 1. Ambient Background Glow
-            drawCircle(
-                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                    colors = listOf(coreOuterColor.copy(alpha = glowAlpha.value * 0.5f), Color.Transparent),
-                    center = center,
-                    radius = currentRadius * 2.5f
-                ),
-                radius = currentRadius * 2.5f
-            )
-
-            // 2. The Glass Sphere (Core)
-            drawCircle(
-                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.9f),
-                        coreInnerColor.copy(alpha = 0.8f),
-                        coreOuterColor.copy(alpha = 0.9f),
-                        Color.Black.copy(alpha = 0.5f)
-                    ),
-                    center = androidx.compose.ui.geometry.Offset(center.x - currentRadius * 0.3f, center.y - currentRadius * 0.3f),
-                    radius = currentRadius * 1.2f
-                ),
-                radius = currentRadius
-            )
-            
-            // Inner Core Highlight for 3D effect
-            drawCircle(
-                color = Color.White.copy(alpha = 0.4f),
-                center = androidx.compose.ui.geometry.Offset(center.x - currentRadius * 0.4f, center.y - currentRadius * 0.4f),
-                radius = currentRadius * 0.3f
-            )
-
-            // 3. Neon Orbital Rings
-            val ringRadiusX = currentRadius * 1.8f
-            val ringRadiusY = currentRadius * 0.6f
-            
-            // Helper function to draw a 3D-ish ring
-            fun drawNeonRing(angle: Float, startColor: Color, endColor: Color, strokeWidth: Float) {
-                rotate(angle, center) {
-                    drawOval(
-                        brush = androidx.compose.ui.graphics.Brush.sweepGradient(
-                            colors = listOf(startColor, endColor, startColor, Color.Transparent, startColor),
-                            center = center
-                        ),
-                        topLeft = androidx.compose.ui.geometry.Offset(center.x - ringRadiusX, center.y - ringRadiusY),
-                        size = androidx.compose.ui.geometry.Size(ringRadiusX * 2, ringRadiusY * 2),
-                        style = Stroke(width = strokeWidth)
+        // Protruding Glowing Center Mic FAB
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = (-14).dp),
+            contentAlignment = Alignment.Center
+        ) {
+            // Soft outer aura halo
+            Canvas(modifier = Modifier.size(80.dp)) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            centerBottomColor.copy(alpha = 0.45f),
+                            Color.Transparent
+                        )
                     )
-                    // Glow for the ring
-                    drawOval(
-                        color = startColor.copy(alpha = 0.3f),
-                        topLeft = androidx.compose.ui.geometry.Offset(center.x - ringRadiusX, center.y - ringRadiusY),
-                        size = androidx.compose.ui.geometry.Size(ringRadiusX * 2, ringRadiusY * 2),
-                        style = Stroke(width = strokeWidth * 3)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(66.dp)
+                    .shadow(14.dp, CircleShape, ambientColor = centerBottomColor, spotColor = centerBottomColor)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(centerTopColor, centerBottomColor)))
+                    .border(2.dp, PearlWhite.copy(alpha = 0.25f), CircleShape)
+                    .clickable(onClick = onCenterMicClick)
+                    .testTag(centerTag),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(PearlWhite),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isSpeaking) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                        contentDescription = if (isActive) "Stop or Manage Zoya" else "Wake Zoya",
+                        tint = if (isSpeaking) EmeraldGlow else SkyGlowDeep,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
+        }
+    }
+}
 
-            // Draw Rings
-            val speedMultiplier = if (state == ZoyaState.THINKING || state == ZoyaState.SPEAKING) 2f else 1f
-            
-            // Red/Pink Ring
-            drawNeonRing(ring1Angle.value * speedMultiplier, Color(0xFFFF1744), Color(0xFFD50000), 4f)
-            
-            // Green/Yellow Ring
-            drawNeonRing(ring2Angle.value * speedMultiplier, Color(0xFF00E676), Color(0xFF76FF03), 4f)
-            
-            // Blue/Cyan Ring
-            drawNeonRing(ring3Angle.value * speedMultiplier, Color(0xFF00E5FF), Color(0xFF2979FF), 4f)
-            
-            // Outer subtle glass ring
-            drawNeonRing(ring4Angle.value * speedMultiplier, Color.White.copy(alpha = 0.5f), Color.White.copy(alpha = 0.1f), 2f)
-            
-            // 4. Outer Glass Dome Reflection
-            drawCircle(
-                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                    colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.3f)),
-                    center = center,
-                    radius = currentRadius * 2.2f
+@Composable
+private fun DockNavItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .height(58.dp)
+            .padding(horizontal = 3.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .then(
+                if (selected) {
+                    Modifier.background(
+                        Brush.verticalGradient(listOf(SkyGlowLight, SkyGlowPrimary))
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) ObsidianDeep else SilverMuted,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 ),
-                radius = currentRadius * 2.2f,
-                style = Stroke(width = 2f)
+                color = if (selected) ObsidianDeep else SilverMuted,
+                maxLines = 1
             )
         }
     }
 }
 
 @Composable
-fun ChatScreen(onNavigateBack: () -> Unit) {
-    val context = LocalContext.current
-    val liveSessionManager = ZoyaForegroundService.activeService?.liveSessionManager
-    val messages = liveSessionManager?.messages?.collectAsState(initial = emptyList())?.value ?: emptyList()
-    val currentState by ZoyaForegroundService.stateFlow.collectAsState()
+private fun ToolsTabContent(
+    onRunCommand: (String) -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onOpenApiKey: () -> Unit,
+    onCheckUpdates: () -> Unit
+) {
+    val tools = remember {
+        listOf(
+            QuickToolAction("Call Contact", "Zoya, call...", "Zoya, open phone dialer", Icons.Rounded.Call),
+            QuickToolAction("WhatsApp", "Send a quick message", "Zoya, open WhatsApp", Icons.AutoMirrored.Rounded.Chat),
+            QuickToolAction("YouTube", "Search & watch videos", "Zoya, open YouTube", Icons.Rounded.PlayArrow),
+            QuickToolAction("Torch", "Toggle camera flashlight", "Zoya, turn on torch", Icons.Rounded.FlashlightOn),
+            QuickToolAction("Volume", "Adjust media level", "Zoya, set volume to 70 percent", Icons.Rounded.VolumeUp),
+            QuickToolAction("Notifications", "Pull down shade", "Zoya, open notification panel", Icons.Rounded.NotificationsActive)
+        )
+    }
 
-    androidx.compose.material3.Scaffold(
-        containerColor = Color(0xFF1E1E2E),
-        topBar = {
-            androidx.compose.foundation.layout.Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Text(
+                text = "Zoya Tools",
+                style = MaterialTheme.typography.displayMedium,
+                color = PearlWhite
+            )
+            Text(
+                text = "Tap any tool or say \"Zoya\" before your command.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SilverMuted
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+
+        items(tools) { tool ->
+            SoftClayBentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onRunCommand(tool.command) }
             ) {
-                androidx.compose.material3.Button(
-                    onClick = onNavigateBack,
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF80D8FF)),
-                    shape = RoundedCornerShape(16.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text("Back", color = Color.Black)
+                    Surface(
+                        color = SkyGlowPrimary.copy(alpha = 0.18f),
+                        shape = CircleShape
+                    ) {
+                        Icon(
+                            imageVector = tool.icon,
+                            contentDescription = tool.label,
+                            tint = SkyGlowLight,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(tool.label, style = MaterialTheme.typography.titleMedium, color = PearlWhite)
+                        Text(tool.subtitle, style = MaterialTheme.typography.bodyMedium, color = SilverMuted)
+                    }
                 }
             }
         }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp)
-        ) {
-            Text(
-                text = "State: ${currentState.name}",
-                color = Color(0xFF00E5FF),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(bottom = 16.dp)
-            )
 
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SoftClayPillButton(
+                    label = "Auto-Click",
+                    icon = Icons.Rounded.AccessibilityNew,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenAccessibility
+                )
+                SoftClayPillButton(
+                    label = "API Key",
+                    icon = Icons.Rounded.Key,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenApiKey
+                )
+            }
+        }
+
+        item {
+            SoftClayPillButton(
+                label = "Check App Updates",
+                icon = Icons.Rounded.SystemUpdate,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onCheckUpdates
+            )
+        }
+    }
+}
+
+@Composable
+private fun PersonaTabContent(
+    currentEmotion: EmotionalTone,
+    zoyaState: ZoyaState,
+    onTestPrompt: (String) -> Unit,
+    onOpenApiKey: () -> Unit,
+    onCheckUpdates: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                text = "Zoya & Yaadein",
+                style = MaterialTheme.typography.displayMedium,
+                color = PearlWhite
+            )
+            Text(
+                text = "Warm companion • Created by Jaber Sir",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SkyGlowLight
+            )
+        }
+
+        item {
+            SoftClayBentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onTestPrompt("Zoya, tomar developer ke?") }
+            ) {
+                Text("Creator Identity", style = MaterialTheme.typography.labelMedium, color = SkyGlowLight)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Built by Jaber Sir",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = PearlWhite
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Tap to ask Zoya who developed her and hear her sweet words about Jaber Sir.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SilverMuted
+                )
+            }
+        }
+
+        item {
+            SoftClayBentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onTestPrompt("Zoya, amar ajke khub mon kharap") }
+            ) {
+                Text("Emotional Context (${currentEmotion.label})", style = MaterialTheme.typography.labelMedium, color = RoseSilk)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Empathetic Dialogue Active",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = PearlWhite
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "State: ${zoyaState.name} • Mic automatically mutes while Zoya speaks. Tap to test comforting mode.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SilverMuted
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SoftClayPillButton(
+                    label = "API Key",
+                    icon = Icons.Rounded.Key,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenApiKey
+                )
+                SoftClayPillButton(
+                    label = "Check Updates",
+                    icon = Icons.Rounded.SystemUpdate,
+                    modifier = Modifier.weight(1f),
+                    onClick = onCheckUpdates
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GitHubUpdateDialog(
+    result: UpdateCheckResult,
+    onRetry: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        containerColor = ObsidianElevated,
+        titleContentColor = PearlWhite,
+        textContentColor = SilverMuted,
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(
+                    text = "App Updates",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PearlWhite
+                )
+                Text(
+                    text = "Official Zoya Update Channel",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = SkyGlowLight
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Installed: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = PearlWhite
+                )
+
+                when (result) {
+                    UpdateCheckResult.Idle, UpdateCheckResult.Loading -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = SkyGlowLight,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = "Checking for updates...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SilverMuted
+                            )
+                        }
+                    }
+
+                    is UpdateCheckResult.Success -> {
+                        val release = result.release
+                        Surface(
+                            color = ObsidianSurfaceVariant,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (release.isUpdateAvailable) EmeraldGlow.copy(alpha = 0.4f) else SkyGlowPrimary.copy(alpha = 0.25f)
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = if (release.isUpdateAvailable) {
+                                        "Update Available: ${release.tagName}"
+                                    } else {
+                                        "You are up to date (${release.tagName})"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (release.isUpdateAvailable) EmeraldGlow else SkyGlowLight
+                                )
+                                if (!release.publishedDate.isNullOrBlank()) {
+                                    Text(
+                                        text = "Published: ${release.publishedDate}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SilverMuted
+                                    )
+                                }
+                                Text(
+                                    text = release.releaseNotes,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = PearlWhite.copy(alpha = 0.88f),
+                                    maxLines = 6,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    is UpdateCheckResult.NoReleases -> {
+                        Text(
+                            text = "You're on the latest version. No new updates published yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SilverMuted
+                        )
+                    }
+
+                    is UpdateCheckResult.Error -> {
+                        Text(
+                            text = result.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CrimsonSoft
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when (result) {
+                is UpdateCheckResult.Success -> {
+                    val targetUrl = result.release.apkDownloadUrl ?: result.release.htmlUrl
+                    Button(
+                        onClick = { onOpenUrl(targetUrl) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SkyGlowPrimary,
+                            contentColor = PearlWhite
+                        )
+                    ) {
+                        Text(if (result.release.apkDownloadUrl != null) "Download Update" else "View Update")
+                    }
+                }
+
+                is UpdateCheckResult.NoReleases -> {
+                    TextButton(onClick = onRetry) {
+                        Text("Check Again", color = SkyGlowLight)
+                    }
+                }
+
+                is UpdateCheckResult.Error -> {
+                    TextButton(onClick = onRetry) {
+                        Text("Retry", color = SkyGlowLight)
+                    }
+                }
+
+                else -> {}
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = SilverMuted)
+            }
+        }
+    )
+}
+
+@Composable
+private fun ChatTabContent(
+    currentState: ZoyaState,
+    promptDraft: String,
+    onPromptChange: (String) -> Unit,
+    onSendPrompt: () -> Unit,
+    onReconnect: () -> Unit
+) {
+    val liveSessionManager = ZoyaForegroundService.activeService?.liveSessionManager
+    val messages = liveSessionManager?.messages?.collectAsState(initial = emptyList())?.value ?: emptyList()
+    val listState = rememberLazyListState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "Zoya Chat & Logs",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PearlWhite
+                )
+                Text(
+                    text = "State: ${currentState.name}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = SkyGlowLight
+                )
+            }
+            SoftClayPillButton(
+                label = "Reconnect",
+                icon = Icons.Rounded.Refresh,
+                modifier = Modifier.width(136.dp),
+                onClick = onReconnect
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (messages.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = SkyGlowLight.copy(alpha = 0.7f),
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "No logs yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = PearlWhite
+                    )
+                    Text(
+                        text = "Wake Zoya with the center mic button and start with \"Zoya\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SilverMuted
+                    )
+                }
+            }
+        } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(messages) { message ->
-                    Text(
-                        text = message,
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 16.sp
-                    )
+                    val isUser = message.startsWith("You:")
+                    val isZoya = message.startsWith("Zoya:")
+                    Surface(
+                        color = when {
+                            isUser -> SkyGlowPrimary.copy(alpha = 0.18f)
+                            isZoya -> AuroraTeal.copy(alpha = 0.14f)
+                            else -> ObsidianSurfaceVariant.copy(alpha = 0.78f)
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                isUser -> SkyGlowLight.copy(alpha = 0.35f)
+                                isZoya -> AuroraTeal.copy(alpha = 0.30f)
+                                else -> HairlineBorder
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PearlWhite.copy(alpha = 0.94f),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
                 }
             }
-            
-            Spacer(modifier = Modifier.height(16.dp))
-
-            androidx.compose.material3.Button(
-                onClick = { ZoyaForegroundService.activeService?.reconnectSession() },
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF80D8FF)),
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Text("Reconnect", color = Color.Black)
-            }
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        PromptCapsuleBar(
+            value = promptDraft,
+            onValueChange = onPromptChange,
+            onSend = onSendPrompt
+        )
     }
 }
