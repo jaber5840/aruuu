@@ -625,7 +625,7 @@ fun PersonalSettingsScreen(
                                         .background(EmeraldGlow)
                                 )
                                 Text(
-                                    text = "Google AI Studio ('AIza...') ya Vertex Express ('AQ...') key yahan paste karo — dono chalega.",
+                                    text = "Apni 'AQ...' Gemini API key yahan paste karo. Zoya sirf 'AQ.' key se chalegi.",
                                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                                     color = PearlWhite.copy(alpha = 0.92f)
                                 )
@@ -633,7 +633,7 @@ fun PersonalSettingsScreen(
                         }
 
                         Text(
-                            text = "Gemini key lo",
+                            text = "AQ. key lo",
                             style = MaterialTheme.typography.labelLarge,
                             color = SkyGlowLight,
                             modifier = Modifier
@@ -671,17 +671,17 @@ fun PersonalSettingsScreen(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "1. 'Gemini key lo' par tap karke Google AI Studio kholo.",
+                                        text = "1. 'AQ. key lo' par tap karke API key page kholo.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = SilverMuted
                                     )
                                     Text(
-                                        text = "2. Google account se sign in karke 'Create API key' dabao.",
+                                        text = "2. Google account se sign in karke 'Create API key' dabao (ye 'AQ.' se shuru hogi).",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = SilverMuted
                                     )
                                     Text(
-                                        text = "3. Key copy karke niche box me paste karo aur 'Save karo' dabao.",
+                                        text = "3. 'AQ...' key copy karke niche paste karo aur 'Save karo' dabao.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = SilverMuted
                                     )
@@ -695,7 +695,7 @@ fun PersonalSettingsScreen(
                                 apiKeyInput = it
                                 keyTestMessage = null
                             },
-                            placeholder = "AIza... ya AQ...",
+                            placeholder = "AQ....",
                             visualTransformation = if (hideKey) PasswordVisualTransformation() else VisualTransformation.None,
                             trailingIcon = {
                                 IconButton(
@@ -738,11 +738,16 @@ fun PersonalSettingsScreen(
                                     )
                                     .clickable {
                                         val cleaned = VoicePreviewPlayer.sanitizeApiKey(apiKeyInput)
+                                        if (cleaned.isNotEmpty() && !VoicePreviewPlayer.isVertexExpressKey(cleaned)) {
+                                            keyTestMessage = false to "Sirf 'AQ.' key chalega — 'AQ...' key paste karo."
+                                            Toast.makeText(context, "Sirf 'AQ.' key paste karo", Toast.LENGTH_SHORT).show()
+                                            return@clickable
+                                        }
                                         apiKeyInput = cleaned
                                         prefs.edit().putString("api_key", cleaned).apply()
                                         onApiKeySaved(cleaned)
                                         keyTestMessage = if (cleaned.isNotEmpty()) {
-                                            true to "API key save ho gayi!"
+                                            true to "AQ. API key save ho gayi!"
                                         } else {
                                             false to "Khaali key save hui hai."
                                         }

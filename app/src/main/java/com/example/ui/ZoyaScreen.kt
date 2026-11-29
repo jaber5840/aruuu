@@ -113,6 +113,7 @@ import com.example.ZoyaForegroundService
 import com.example.brain.attemptAutoSignIn
 import com.example.brain.authStateFlow
 import com.example.live.EmotionalTone
+import com.example.live.VoicePreviewPlayer
 import com.example.live.ZoyaLanguage
 import com.example.live.ZoyaPersonality
 import com.example.live.ZoyaState
@@ -173,12 +174,12 @@ fun ZoyaScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE) }
     val buildConfigKey = remember {
-        BuildConfig.GEMINI_API_KEY.trim().takeIf {
-            it.isNotEmpty() && it != "MY_GEMINI_API_KEY" && it != "YOUR_API_KEY"
+        VoicePreviewPlayer.sanitizeApiKey(BuildConfig.GEMINI_API_KEY).takeIf {
+            it.startsWith("AQ.")
         } ?: ""
     }
     var apiKey by remember {
-        mutableStateOf((prefs.getString("api_key", "") ?: "").trim().ifEmpty { buildConfigKey })
+        mutableStateOf(VoicePreviewPlayer.resolveApiKey(context))
     }
     var showApiKeyDialog by remember { mutableStateOf(apiKey.isEmpty()) }
     var showUpdateDialog by remember { mutableStateOf(false) }
@@ -506,7 +507,7 @@ fun ZoyaScreen() {
             onDismissRequest = { showApiKeyDialog = false },
             title = {
                 Text(
-                    text = "Gemini API Key",
+                    text = "Gemini API Key (AQ.)",
                     style = MaterialTheme.typography.headlineMedium,
                     color = PearlWhite
                 )
@@ -514,7 +515,7 @@ fun ZoyaScreen() {
             text = {
                 Column {
                     Text(
-                        text = "Enter your Gemini API key to activate Zoya.",
+                        text = "Enter your 'AQ.' Gemini API key to activate Zoya.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = SilverMuted
                     )
@@ -522,7 +523,7 @@ fun ZoyaScreen() {
                     TextField(
                         value = tempKey,
                         onValueChange = { tempKey = it },
-                        placeholder = { Text("AIza... / AQ...") },
+                        placeholder = { Text("AQ....") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         trailingIcon = {
@@ -538,7 +539,7 @@ fun ZoyaScreen() {
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Get your API key from Google AI Studio",
+                        text = "Get your 'AQ.' API key",
                         style = MaterialTheme.typography.labelMedium,
                         color = SkyGlowLight,
                         modifier = Modifier
@@ -554,9 +555,13 @@ fun ZoyaScreen() {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val cleaned = tempKey.trim()
+                        val cleaned = VoicePreviewPlayer.sanitizeApiKey(tempKey)
+                        if (cleaned.isNotEmpty() && !VoicePreviewPlayer.isVertexExpressKey(cleaned)) {
+                            Toast.makeText(context, "Sirf 'AQ.' key paste karo", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
                         prefs.edit().putString("api_key", cleaned).apply()
-                        apiKey = cleaned
+                        apiKey = cleaned.ifEmpty { buildConfigKey }
                         showApiKeyDialog = false
                     }
                 ) {

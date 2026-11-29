@@ -25,9 +25,9 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
-import com.example.BuildConfig
 import com.example.MainActivity
 import com.example.ZoyaForegroundService
+import com.example.live.VoicePreviewPlayer
 import com.example.live.ZoyaState
 import com.example.ui.CircuitSphereGeometry
 import kotlin.math.PI
@@ -339,12 +339,7 @@ object ZoyaOverlayManager {
             return
         }
 
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val storedKey = (prefs.getString("api_key", "") ?: "").trim()
-        val buildKey = BuildConfig.GEMINI_API_KEY.trim().takeIf {
-            it.isNotEmpty() && it != "MY_GEMINI_API_KEY" && it != "YOUR_API_KEY"
-        } ?: ""
-        val hasApiKey = storedKey.isNotEmpty() || buildKey.isNotEmpty()
+        val hasApiKey = VoicePreviewPlayer.resolveApiKey(ctx).isNotEmpty()
         val hasMic = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 

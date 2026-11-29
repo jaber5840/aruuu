@@ -3,7 +3,6 @@ package com.example.live
 import android.content.Context
 import android.util.Base64
 import android.util.Log
-import com.example.BuildConfig
 import com.example.brain.BrainCategory
 import com.example.brain.BrainMemory
 import com.example.brain.ZoyaBrainRepository
@@ -17,13 +16,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import okio.ByteString.Companion.decodeBase64
 import java.util.concurrent.TimeUnit
 
 enum class ZoyaState {
@@ -57,7 +65,6 @@ class LiveSessionManager(
         .build()
 
     private val scope = CoroutineScope(Dispatchers.IO + Job())
-
     private val json = Json { ignoreUnknownKeys = true }
 
     @Volatile
@@ -71,6 +78,9 @@ class LiveSessionManager(
 
     @Volatile
     private var isExpressMode = false
+
+    @Volatile
+    private var activeApiKey: String = ""
 
     @Volatile
     private var cachedSessionMemories: List<BrainMemory> = emptyList()
@@ -93,7 +103,7 @@ class LiveSessionManager(
         val silenceMs: Int,
         val greetingInstruction: String
     )
-    
+
     // Tools definition
     private val toolsJson = buildJsonObject {
         putJsonArray("functionDeclarations") {
@@ -180,8 +190,8 @@ class LiveSessionManager(
                 putJsonObject("parameters") {
                     put("type", "OBJECT")
                     putJsonObject("properties") {
-                        putJsonObject("direction") { 
-                            put("type", "STRING") 
+                        putJsonObject("direction") {
+                            put("type", "STRING")
                             put("description", "Volume action: 'up', 'down', 'mute', 'unmute', or 'max'")
                         }
                     }
@@ -194,8 +204,8 @@ class LiveSessionManager(
                 putJsonObject("parameters") {
                     put("type", "OBJECT")
                     putJsonObject("properties") {
-                        putJsonObject("percent") { 
-                            put("type", "INTEGER") 
+                        putJsonObject("percent") {
+                            put("type", "INTEGER")
                             put("description", "Volume percentage (0-100)")
                         }
                     }
@@ -246,8 +256,8 @@ class LiveSessionManager(
                 putJsonObject("parameters") {
                     put("type", "OBJECT")
                     putJsonObject("properties") {
-                        putJsonObject("state") { 
-                            put("type", "STRING") 
+                        putJsonObject("state") {
+                            put("type", "STRING")
                             put("description", "'on' or 'off'")
                         }
                     }
@@ -260,8 +270,8 @@ class LiveSessionManager(
                 putJsonObject("parameters") {
                     put("type", "OBJECT")
                     putJsonObject("properties") {
-                        putJsonObject("level") { 
-                            put("type", "INTEGER") 
+                        putJsonObject("level") {
+                            put("type", "INTEGER")
                             put("description", "Brightness level 0 to 100")
                         }
                     }
@@ -274,8 +284,8 @@ class LiveSessionManager(
                 putJsonObject("parameters") {
                     put("type", "OBJECT")
                     putJsonObject("properties") {
-                        putJsonObject("query") { 
-                            put("type", "STRING") 
+                        putJsonObject("query") {
+                            put("type", "STRING")
                             put("description", "What to play (e.g. 'Despacito by Luis Fonsi' or 'latest tech news')")
                         }
                     }
@@ -320,19 +330,15 @@ class LiveSessionManager(
     fun startSession() {
         if (webSocket != null || isConnecting || isExpressMode) return
 
-        val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
-        val savedKey = VoicePreviewPlayer.sanitizeApiKey(prefs.getString("api_key", "") ?: "")
-        val buildConfigKey = VoicePreviewPlayer.sanitizeApiKey(BuildConfig.GEMINI_API_KEY).takeIf {
-            it.isNotEmpty() && it != "MY_GEMINI_API_KEY" && it != "YOUR_API_KEY"
-        } ?: ""
-        val apiKey = savedKey.ifEmpty { buildConfigKey }
-        if (apiKey.isEmpty()) {
-            Log.e("ZoyaDiagnostic", "No API Key found")
-            addMessage("Error: Gemini API Key is missing. Please set it in Settings or Secrets.")
+        val apiKey = VoicePreviewPlayer.resolveApiKey(context)
+        if (!VoicePreviewPlayer.isAqApiKey(apiKey)) {
+            Log.e("ZoyaDiagnostic", "No AQ. API Key found")
+            addMessage("Error: Sirf 'AQ.' API key chalega. Personal settings me apni 'AQ.' key save karo.")
             _zoyaState.value = ZoyaState.IDLE
             return
         }
 
+        activeApiKey = apiKey
         isConnecting = true
         scope.launch {
             val uid = Firebase.auth.currentUser?.uid?.takeIf { it.isNotBlank() }
@@ -349,94 +355,106 @@ class LiveSessionManager(
 
             if (!isConnecting) return@launch
 
-            if (VoicePreviewPlayer.isVertexExpressKey(apiKey)) {
-                isConnecting = false
-                isExpressMode = true
-                val cfg = buildSessionPromptConfig(cachedSessionMemories)
-                Log.i("ZoyaDiagnostic", "Starting Vertex Express Mode session (AQ. key)...")
-                expressRunner.start(
-                    apiKey = apiKey,
-                    systemPrompt = cfg.systemPrompt,
-                    toolsJson = toolsJson,
-                    personality = cfg.personality,
-                    language = cfg.language,
-                    silenceMs = cfg.silenceMs.toLong(),
-                    greetingInstruction = cfg.greetingInstruction
-                )
-                return@launch
-            }
-
-            isExpressMode = false
-            Log.i("ZoyaDiagnostic", "Connecting to Gemini Live API...")
-            val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=$apiKey"
-            val request = Request.Builder().url(url).build()
-
-            webSocket = client.newWebSocket(request, object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) {
-                    Log.i("ZoyaDiagnostic", "WebSocket connection OPENED successfully.")
-                    addMessage("WebSocket Opened")
-                    isConnecting = false
-                    isSetupComplete = false
-                    isServerTurnComplete = false
-                    sendSetupMessage(webSocket, cachedSessionMemories)
-                    _zoyaState.value = ZoyaState.LISTENING
-                }
-
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    Log.d("ZoyaDiagnostic", "WebSocket Text Msg Received (length: ${text.length})")
-                    handleServerMessage(text)
-                }
-
-                override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
-                    val text = bytes.utf8()
-                    Log.d("ZoyaDiagnostic", "WebSocket Binary Msg Received (utf8 length: ${text.length})")
-                    handleServerMessage(text)
-                }
-
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    val errorBody = response?.body?.string() ?: "No body"
-                    Log.e("ZoyaDiagnostic", "WebSocket ERROR: ${t.message}, Response: $errorBody", t)
-                    addMessage("WebSocket Error: ${t.message}. Details: $errorBody")
-                    isConnecting = false
-                    isSetupComplete = false
-                    isServerTurnComplete = false
-                    _zoyaState.value = ZoyaState.IDLE
-                    this@LiveSessionManager.webSocket = null
-                }
-
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    Log.i("ZoyaDiagnostic", "WebSocket CLOSED. Code: $code, Reason: $reason")
-                    addMessage("WebSocket Closed: $reason")
-                    isConnecting = false
-                    isSetupComplete = false
-                    isServerTurnComplete = false
-                    _zoyaState.value = ZoyaState.IDLE
-                    this@LiveSessionManager.webSocket = null
-                }
-            })
+            connectGeminiLiveWebSocket(apiKey, useV1Beta = true)
         }
     }
 
+    private fun connectGeminiLiveWebSocket(apiKey: String, useV1Beta: Boolean) {
+        isExpressMode = false
+        val versionPath = if (useV1Beta) "v1beta" else "v1alpha"
+        Log.i("ZoyaDiagnostic", "Connecting to Gemini Live API ($versionPath) with AQ. key...")
+        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.$versionPath.GenerativeService.BidiGenerateContent?key=$apiKey"
+        val request = Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", apiKey)
+            .build()
+
+        webSocket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                Log.i("ZoyaDiagnostic", "WebSocket connection OPENED ($versionPath).")
+                addMessage("Connected ($versionPath)")
+                isConnecting = false
+                isSetupComplete = false
+                isServerTurnComplete = false
+                sendSetupMessage(webSocket, cachedSessionMemories)
+                _zoyaState.value = ZoyaState.LISTENING
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                handleServerMessage(text)
+            }
+
+            override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                handleServerMessage(bytes.utf8())
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                val code = response?.code ?: -1
+                val errorBody = response?.body?.string() ?: "No body"
+                Log.e("ZoyaDiagnostic", "WebSocket ERROR ($versionPath, HTTP $code): ${t.message}, Body: $errorBody")
+                this@LiveSessionManager.webSocket = null
+
+                if (!isSetupComplete && useV1Beta) {
+                    // Retry with v1alpha before falling back to Vertex Express
+                    connectGeminiLiveWebSocket(apiKey, useV1Beta = false)
+                    return
+                }
+                if (!isSetupComplete && !useV1Beta) {
+                    // Fallback for Vertex-Express-only AQ. keys
+                    startVertexExpressFallback(apiKey)
+                    return
+                }
+
+                addMessage("Connection Error: ${t.message}")
+                isConnecting = false
+                isSetupComplete = false
+                isServerTurnComplete = false
+                _zoyaState.value = ZoyaState.IDLE
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                Log.i("ZoyaDiagnostic", "WebSocket CLOSED ($versionPath). Code: $code, Reason: $reason")
+                this@LiveSessionManager.webSocket = null
+
+                if (!isSetupComplete && code != 1000) {
+                    if (useV1Beta) {
+                        connectGeminiLiveWebSocket(apiKey, useV1Beta = false)
+                        return
+                    } else {
+                        startVertexExpressFallback(apiKey)
+                        return
+                    }
+                }
+
+                addMessage("Session Closed: $reason")
+                isConnecting = false
+                isSetupComplete = false
+                isServerTurnComplete = false
+                _zoyaState.value = ZoyaState.IDLE
+            }
+        })
+    }
+
+    private fun startVertexExpressFallback(apiKey: String) {
+        if (!isConnecting && webSocket != null) return
+        isConnecting = false
+        isSetupComplete = false
+        isExpressMode = true
+        val cfg = buildSessionPromptConfig(cachedSessionMemories)
+        Log.i("ZoyaDiagnostic", "Falling back to Vertex Express Mode for AQ. key...")
+        expressRunner.start(
+            apiKey = apiKey,
+            systemPrompt = cfg.systemPrompt,
+            toolsJson = toolsJson,
+            personality = cfg.personality,
+            language = cfg.language,
+            silenceMs = cfg.silenceMs.toLong(),
+            greetingInstruction = cfg.greetingInstruction
+        )
+    }
+
     private fun sendInitialPrompt(ws: WebSocket) {
-        val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
-        val personality = ZoyaPersonality.fromKey(prefs.getString("personality_mode", null))
-        val language = ZoyaLanguage.fromKey(prefs.getString("preferred_language", null))
-        val customName = prefs.getString("user_name", "")?.trim().orEmpty()
-        val callName = personality.callName
-        val userRef = if (customName.isNotEmpty() && personality != ZoyaPersonality.PROFESSIONAL) {
-            "$callName ($customName)"
-        } else {
-            callName
-        }
-        val timeContext = EmotionalContextHandler.getTimeOfDayGreetingContext()
-        val greetingInstruction = when (personality) {
-            ZoyaPersonality.GIRLFRIEND ->
-                "Zoya, it is currently $timeContext. In ${language.label}, greet $userRef sweetly in 1 short sentence like a loving girlfriend calling them '$callName' and ask how you can help."
-            ZoyaPersonality.FRIENDLY ->
-                "Zoya, it is currently $timeContext. In ${language.label}, greet $userRef warmly in 1 short sentence like a best friend calling them '$callName' and ask what they need."
-            ZoyaPersonality.PROFESSIONAL ->
-                "Zoya, in ${language.label}, greet the user in one fast, crisp, clear sentence calling them '$callName' and ask how to assist. Keep it direct without extra emotion."
-        }
+        val cfg = buildSessionPromptConfig(cachedSessionMemories)
         val msg = buildJsonObject {
             putJsonObject("clientContent") {
                 putJsonArray("turns") {
@@ -444,7 +462,7 @@ class LiveSessionManager(
                         put("role", "user")
                         putJsonArray("parts") {
                             add(buildJsonObject {
-                                put("text", greetingInstruction)
+                                put("text", cfg.greetingInstruction)
                             })
                         }
                     })
@@ -479,7 +497,7 @@ class LiveSessionManager(
     }
 
     fun onAudioPlaybackDrained() {
-        if (_zoyaState.value == ZoyaState.SPEAKING && isServerTurnComplete && !isAudioPlaybackBusy()) {
+        if (_zoyaState.value == ZoyaState.SPEAKING && (isExpressMode || isServerTurnComplete) && !isAudioPlaybackBusy()) {
             _zoyaState.value = ZoyaState.LISTENING
         }
     }
@@ -512,7 +530,7 @@ class LiveSessionManager(
         }
         webSocket?.send(msg.toString())
     }
-    
+
     fun sendAudioData(pcmData: ShortArray, length: Int) {
         if (isExpressMode) {
             expressRunner.onAudioData(pcmData, length)
@@ -522,16 +540,13 @@ class LiveSessionManager(
         if (webSocket == null || !isSetupComplete || state == ZoyaState.IDLE || state == ZoyaState.SPEAKING || isAudioPlaybackBusy()) {
             return
         }
-        // Convert ShortArray to ByteArray (Little Endian)
         val byteArray = ByteArray(length * 2)
         for (i in 0 until length) {
             val s = pcmData[i]
             byteArray[i * 2] = (s.toInt() and 0x00FF).toByte()
             byteArray[i * 2 + 1] = (s.toInt() shr 8).toByte()
         }
-        
         val base64Data = Base64.encodeToString(byteArray, Base64.NO_WRAP)
-        
         val inputMsg = buildJsonObject {
             putJsonObject("realtimeInput") {
                 putJsonArray("mediaChunks") {
@@ -565,7 +580,7 @@ class LiveSessionManager(
         }
         webSocket?.send(inputMsg.toString())
     }
-    
+
     private fun buildSessionPromptConfig(brainMemories: List<BrainMemory> = emptyList()): SessionPromptConfig {
         val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
         val selectedVoice = prefs.getString("voice_name", "Aoede")?.ifBlank { "Aoede" } ?: "Aoede"
@@ -723,10 +738,6 @@ class LiveSessionManager(
 
     private fun sendSetupMessage(ws: WebSocket, brainMemories: List<BrainMemory> = emptyList()) {
         val cfg = buildSessionPromptConfig(brainMemories)
-        val selectedVoice = cfg.selectedVoice
-        val silenceMs = cfg.silenceMs
-        val systemPrompt = cfg.systemPrompt
-
         val setupMsg = buildJsonObject {
             putJsonObject("setup") {
                 put("model", "models/gemini-2.5-flash-native-audio-latest")
@@ -738,7 +749,7 @@ class LiveSessionManager(
                     putJsonObject("speechConfig") {
                         putJsonObject("voiceConfig") {
                             putJsonObject("prebuiltVoiceConfig") {
-                                put("voiceName", selectedVoice)
+                                put("voiceName", cfg.selectedVoice)
                             }
                         }
                     }
@@ -749,14 +760,14 @@ class LiveSessionManager(
                         put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW")
                         put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
                         put("prefixPaddingMs", 120)
-                        put("silenceDurationMs", silenceMs)
+                        put("silenceDurationMs", cfg.silenceMs)
                     }
                     put("activityHandling", "NO_INTERRUPTION")
                 }
                 putJsonObject("systemInstruction") {
                     putJsonArray("parts") {
                         add(buildJsonObject {
-                            put("text", systemPrompt)
+                            put("text", cfg.systemPrompt)
                         })
                     }
                 }
@@ -772,34 +783,34 @@ class LiveSessionManager(
         Log.d("LiveSessionManager", "Server msg: $text")
         try {
             val jsonMsg = json.parseToJsonElement(text).jsonObject
-            // DEBUGGING: show keys on UI
-            addMessage("Server says: ${jsonMsg.keys}")
-            
+
             if (jsonMsg.containsKey("setupComplete")) {
                 isSetupComplete = true
-                addMessage("Server says: Setup Complete")
-                sendInitialPrompt(webSocket!!)
+                addMessage("Zoya Ready")
+                webSocket?.let { sendInitialPrompt(it) }
             }
             if (jsonMsg.containsKey("serverContent")) {
                 val serverContent = jsonMsg["serverContent"]?.jsonObject
                 val modelTurn = serverContent?.get("modelTurn")?.jsonObject
-                
-                if (serverContent?.get("interrupted")?.jsonPrimitive?.content == "true" || serverContent?.get("interrupted")?.jsonPrimitive?.booleanOrNull == true) {
+
+                if (serverContent?.get("interrupted")?.jsonPrimitive?.content == "true" ||
+                    serverContent?.get("interrupted")?.jsonPrimitive?.booleanOrNull == true
+                ) {
                     isServerTurnComplete = false
                     onInterrupt()
                 }
-                
+
                 modelTurn?.get("parts")?.jsonArray?.forEach { partElement ->
                     val part = partElement.jsonObject
-                    
+
                     if (part.containsKey("inlineData")) {
-                       val dataBase64 = part["inlineData"]?.jsonObject?.get("data")?.jsonPrimitive?.content
-                       if (dataBase64 != null) {
-                           isServerTurnComplete = false
-                           _zoyaState.value = ZoyaState.SPEAKING
-                           val rawBytes = Base64.decode(dataBase64, Base64.NO_WRAP)
-                           onAudioOut(rawBytes)
-                       }
+                        val dataBase64 = part["inlineData"]?.jsonObject?.get("data")?.jsonPrimitive?.content
+                        if (dataBase64 != null) {
+                            isServerTurnComplete = false
+                            _zoyaState.value = ZoyaState.SPEAKING
+                            val rawBytes = Base64.decode(dataBase64, Base64.NO_WRAP)
+                            onAudioOut(rawBytes)
+                        }
                     }
 
                     if (part.containsKey("text")) {
@@ -809,7 +820,7 @@ class LiveSessionManager(
                         }
                     }
                 }
-                
+
                 val turnComplete = serverContent?.get("turnComplete")?.jsonPrimitive?.booleanOrNull == true ||
                     serverContent?.get("turnComplete")?.jsonPrimitive?.content == "true"
                 if (turnComplete) {
@@ -819,17 +830,17 @@ class LiveSessionManager(
                     }
                 }
             }
-            
+
             if (jsonMsg.containsKey("toolCall")) {
                 val toolCallObj = jsonMsg["toolCall"]?.jsonObject
                 val functionCalls = toolCallObj?.get("functionCalls")?.jsonArray
-                
+
                 functionCalls?.forEach { callElement ->
                     val callObj = callElement.jsonObject
                     val id = callObj["id"]?.jsonPrimitive?.content ?: ""
                     val name = callObj["name"]?.jsonPrimitive?.content ?: ""
                     val args = callObj["args"]?.jsonObject ?: buildJsonObject { }
-                    
+
                     executeToolAndRespond(id, name, args)
                 }
             }
@@ -838,27 +849,27 @@ class LiveSessionManager(
             addMessage("Parsing error: ${e.message}")
         }
     }
-    
+
     private fun executeToolAndRespond(id: String, name: String, args: JsonObject) {
-         isServerTurnComplete = false
-         _zoyaState.value = ZoyaState.THINKING
-         scope.launch {
-              val resultStr = toolEngine.execute(name, args)
-              
-              val responseMsg = buildJsonObject {
-                  putJsonObject("toolResponse") {
-                      putJsonArray("functionResponses") {
-                          add(buildJsonObject {
-                              put("id", id)
-                              put("name", name)
-                              putJsonObject("response") {
-                                  put("result", resultStr)
-                              }
-                          })
-                      }
-                  }
-              }
-              webSocket?.send(responseMsg.toString())
-         }
+        isServerTurnComplete = false
+        _zoyaState.value = ZoyaState.THINKING
+        scope.launch {
+            val resultStr = toolEngine.execute(name, args)
+
+            val responseMsg = buildJsonObject {
+                putJsonObject("toolResponse") {
+                    putJsonArray("functionResponses") {
+                        add(buildJsonObject {
+                            put("id", id)
+                            put("name", name)
+                            putJsonObject("response") {
+                                put("result", resultStr)
+                            }
+                        })
+                    }
+                }
+            }
+            webSocket?.send(responseMsg.toString())
+        }
     }
 }

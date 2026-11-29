@@ -4,6 +4,9 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.util.Log
 import com.example.BuildConfig
@@ -15,17 +18,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.add
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import android.os.Bundle
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -80,16 +80,18 @@ object VoicePreviewPlayer {
             .replace(Regex("\\s+"), "")
     }
 
-    fun isVertexExpressKey(apiKey: String): Boolean {
+    fun isAqApiKey(apiKey: String): Boolean {
         return sanitizeApiKey(apiKey).startsWith("AQ.")
     }
+
+    fun isVertexExpressKey(apiKey: String): Boolean = isAqApiKey(apiKey)
 
     fun resolveApiKey(context: Context): String {
         val prefs = context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE)
         val saved = sanitizeApiKey(prefs.getString("api_key", "") ?: "")
-        if (saved.isNotEmpty()) return saved
+        if (saved.startsWith("AQ.")) return saved
         return sanitizeApiKey(BuildConfig.GEMINI_API_KEY).takeIf {
-            it.isNotEmpty() && it != "MY_GEMINI_API_KEY" && it != "YOUR_API_KEY"
+            it.startsWith("AQ.")
         } ?: ""
     }
 
@@ -123,12 +125,14 @@ object VoicePreviewPlayer {
     ) {
         stopPreview()
         val apiKey = resolveApiKey(context)
-        if (apiKey.isEmpty()) {
-            onError("Pehle Personal me Gemini API key save karo.")
+        if (!isAqApiKey(apiKey)) {
+            onError("Pehle Personal me 'AQ.' API key save karo.")
             return
         }
 
         val finished = AtomicBoolean(false)
+        val gotAudio = AtomicBoolean(false)
+
         fun finishOnce() {
             if (finished.compareAndSet(false, true)) {
                 stopPreview()
@@ -143,13 +147,19 @@ object VoicePreviewPlayer {
             }
         }
 
-        if (isVertexExpressKey(apiKey)) {
+        fun fallbackToTtsPreview() {
+            if (finished.get()) return
+            try { activeSocket?.close(1000, "Fallback") } catch (_: Exception) {}
+            activeSocket = null
+            try { activeTrack?.stop(); activeTrack?.release() } catch (_: Exception) {}
+            activeTrack = null
+
             var createdTts: TextToSpeech? = null
             createdTts = TextToSpeech(context.applicationContext) { status ->
                 val engine = createdTts ?: activeTts
                 if (status == TextToSpeech.SUCCESS && engine != null) {
                     engine.setLanguage(Locale("hi", "IN"))
-                    engine.setSpeechRate(1.0f)
+                    engine.setSpeechRate(if (voiceName == "Kore") 1.05f else 0.98f)
                     engine.setPitch(1.06f)
                     engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
@@ -172,11 +182,10 @@ object VoicePreviewPlayer {
                         UUID.randomUUID().toString()
                     )
                 } else {
-                    errorOnce("Text-to-Speech available nahi hai")
+                    errorOnce("Voice preview available nahi hai")
                 }
             }
             activeTts = createdTts
-            return
         }
 
         try {
@@ -206,14 +215,17 @@ object VoicePreviewPlayer {
             track.play()
             activeTrack = track
         } catch (e: Exception) {
-            errorOnce("Audio player error: ${e.message}")
+            fallbackToTtsPreview()
             return
         }
 
         CoroutineScope(Dispatchers.Main).launch { onStarted() }
 
-        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=$apiKey"
-        val request = Request.Builder().url(url).build()
+        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$apiKey"
+        val request = Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", apiKey)
+            .build()
 
         activeJob = CoroutineScope(Dispatchers.IO).launch {
             delay(16000)
@@ -278,6 +290,7 @@ object VoicePreviewPlayer {
                     parts?.forEach { partEl ->
                         val dataBase64 = partEl.jsonObject["inlineData"]?.jsonObject?.get("data")?.jsonPrimitive?.content
                         if (!dataBase64.isNullOrEmpty()) {
+                            gotAudio.set(true)
                             val raw = Base64.decode(dataBase64, Base64.NO_WRAP)
                             activeTrack?.write(raw, 0, raw.size)
                         }
@@ -297,11 +310,19 @@ object VoicePreviewPlayer {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                errorOnce("Preview failed: ${t.localizedMessage ?: "Connection error"}")
+                if (!gotAudio.get()) {
+                    fallbackToTtsPreview()
+                } else {
+                    finishOnce()
+                }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                finishOnce()
+                if (!gotAudio.get() && code != 1000) {
+                    fallbackToTtsPreview()
+                } else {
+                    finishOnce()
+                }
             }
         })
     }
@@ -309,35 +330,48 @@ object VoicePreviewPlayer {
     suspend fun testGeminiApiKey(apiKey: String): Result<String> = withContext(Dispatchers.IO) {
         val cleaned = sanitizeApiKey(apiKey)
         if (cleaned.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("Pehle API key paste karo."))
+            return@withContext Result.failure(IllegalArgumentException("Pehle 'AQ.' API key paste karo."))
         }
-        if (cleaned.startsWith("AQ.")) {
-            return@withContext testVertexExpressKey(cleaned)
+        if (!cleaned.startsWith("AQ.")) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Sirf 'AQ.' key chalega — 'AQ...' se shuru hone wali key paste karo.")
+            )
         }
-        try {
+
+        // 1. Primary check: Gemini API (generativelanguage.googleapis.com) — Google AI Studio's new AQ. keys work here natively!
+        val geminiResult = testGeminiRestEndpoint(cleaned)
+        if (geminiResult.isSuccess) {
+            return@withContext geminiResult
+        }
+
+        // 2. Fallback check: Vertex Express (aiplatform.googleapis.com) — in case key is from a Vertex-only project
+        val vertexResult = testVertexExpressEndpoint(cleaned)
+        if (vertexResult.isSuccess) {
+            return@withContext vertexResult
+        }
+
+        // Prefer the clearer error message (Gemini API error when available)
+        geminiResult
+    }
+
+    private fun testGeminiRestEndpoint(cleanedKey: String): Result<String> {
+        return try {
             val req = Request.Builder()
-                .url("https://generativelanguage.googleapis.com/v1beta/models?key=$cleaned")
-                .header("x-goog-api-key", cleaned)
+                .url("https://generativelanguage.googleapis.com/v1beta/models")
+                .header("x-goog-api-key", cleanedKey)
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    Result.success("Key bilkul sahi kaam kar rahi hai!")
+                    Result.success("AQ. API key bilkul sahi kaam kar rahi hai!")
                 } else {
                     val bodyStr = resp.body?.string().orEmpty()
-                    val apiMsg = try {
-                        json.parseToJsonElement(bodyStr)
-                            .jsonObject["error"]
-                            ?.jsonObject?.get("message")
-                            ?.jsonPrimitive?.content
-                    } catch (_: Exception) {
-                        null
-                    }
+                    val apiMsg = extractErrorMessage(bodyStr)
                     val reason = when (resp.code) {
-                        401 -> "Key unauthorized hai (HTTP 401). Google AI Studio se nayi 'AIza...' key banao."
-                        403 -> "Key blocked ya restricted hai (HTTP 403): ${apiMsg ?: "Restrictions hatao"}"
-                        400 -> "Key format galat hai (HTTP 400). Poori 'AIza...' key copy karo."
-                        else -> "Key test fail (HTTP ${resp.code})${if (!apiMsg.isNullOrBlank()) ": $apiMsg" else ""}"
+                        401 -> "AQ. key unauthorized hai (HTTP 401). Nayi valid 'AQ.' key paste karo."
+                        403 -> "AQ. key blocked ya permission nahi hai (HTTP 403): ${apiMsg ?: "API access check karo"}"
+                        400 -> "AQ. key format galat hai (HTTP 400): ${apiMsg ?: "Poori 'AQ.' key copy karo"}"
+                        else -> "AQ. key test fail (HTTP ${resp.code})${if (!apiMsg.isNullOrBlank()) ": $apiMsg" else ""}"
                     }
                     Result.failure(IllegalStateException(reason))
                 }
@@ -347,7 +381,7 @@ object VoicePreviewPlayer {
         }
     }
 
-    private fun testVertexExpressKey(cleanedKey: String): Result<String> {
+    private fun testVertexExpressEndpoint(cleanedKey: String): Result<String> {
         val modelsToTry = listOf("gemini-2.5-flash", "gemini-2.0-flash")
         var lastResult: Result<String>? = null
         val bodyJson = buildJsonObject {
@@ -373,32 +407,29 @@ object VoicePreviewPlayer {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        return Result.success("Vertex Express (AQ.) key bilkul sahi kaam kar rahi hai!")
+                        return Result.success("AQ. Vertex Express key bilkul sahi kaam kar rahi hai!")
                     }
-                    val bodyStr = resp.body?.string().orEmpty()
-                    val apiMsg = try {
-                        json.parseToJsonElement(bodyStr)
-                            .jsonObject["error"]
-                            ?.jsonObject?.get("message")
-                            ?.jsonPrimitive?.content
-                    } catch (_: Exception) {
-                        null
-                    }
-                    val reason = when (resp.code) {
-                        401 -> "AQ. key unauthorized hai (HTTP 401). Nayi valid key paste karo."
-                        403 -> "AQ. key blocked ya permission nahi hai (HTTP 403): ${apiMsg ?: "Vertex AI access check karo"}"
-                        400 -> "AQ. key format galat hai (HTTP 400): ${apiMsg ?: "Poori key copy karo"}"
-                        else -> "AQ. key test fail (HTTP ${resp.code})${if (!apiMsg.isNullOrBlank()) ": $apiMsg" else ""}"
-                    }
-                    lastResult = Result.failure(IllegalStateException(reason))
-                    if (resp.code == 401 || resp.code == 403) {
-                        return lastResult!!
-                    }
+                    val apiMsg = extractErrorMessage(resp.body?.string().orEmpty())
+                    lastResult = Result.failure(
+                        IllegalStateException("Vertex Express (HTTP ${resp.code})${if (!apiMsg.isNullOrBlank()) ": $apiMsg" else ""}")
+                    )
+                    if (resp.code == 401 || resp.code == 403) return lastResult!!
                 }
             } catch (e: Exception) {
                 lastResult = Result.failure(IllegalStateException("Network error: ${e.localizedMessage ?: "Check internet"}"))
             }
         }
-        return lastResult ?: Result.failure(IllegalStateException("Vertex Express key verify nahi ho payi"))
+        return lastResult ?: Result.failure(IllegalStateException("AQ. key verify nahi ho payi"))
+    }
+
+    private fun extractErrorMessage(bodyStr: String): String? {
+        return try {
+            json.parseToJsonElement(bodyStr)
+                .jsonObject["error"]
+                ?.jsonObject?.get("message")
+                ?.jsonPrimitive?.content
+        } catch (_: Exception) {
+            null
+        }
     }
 }
