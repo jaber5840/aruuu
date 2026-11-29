@@ -89,3 +89,12 @@ create policy "Admins can delete announcements"
       'freefirejaber076@gmail.com'
     )
   );
+
+-- Ensure PostgREST roles can access tables (RLS still enforces all permissions above)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.brain_memories to authenticated;
+grant select on table public.announcements to anon, authenticated;
+grant insert, delete on table public.announcements to authenticated;
+
+-- Immediately refresh Supabase PostgREST schema cache
+notify pgrst, 'reload schema';

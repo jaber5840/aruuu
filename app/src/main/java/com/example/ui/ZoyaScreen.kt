@@ -208,6 +208,7 @@ fun ZoyaScreen(openNotificationsTrigger: Int = 0) {
     var announcements by remember { mutableStateOf<List<ZoyaAnnouncement>>(emptyList()) }
     var isLoadingAnnouncements by remember { mutableStateOf(false) }
     var announcementsError by remember { mutableStateOf<String?>(null) }
+    var announcementsReloadKey by remember { mutableStateOf(0) }
     var lastSeenAnnouncementId by remember {
         mutableStateOf(ZoyaNotificationHelper.getLastSeenAnnouncementId(context))
     }
@@ -259,7 +260,7 @@ fun ZoyaScreen(openNotificationsTrigger: Int = 0) {
     val currentSession by SupabaseAuthManager.sessionFlow(context)
         .collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(announcementsReloadKey) {
         if (!SupabaseConfig.isConfigured()) {
             announcements = emptyList()
             isLoadingAnnouncements = false
@@ -546,6 +547,7 @@ fun ZoyaScreen(openNotificationsTrigger: Int = 0) {
                 announcementsError = announcementsError,
                 isZoyaRunning = serviceStarted || ZoyaForegroundService.activeService != null,
                 isZoyaPaused = isZoyaPaused,
+                onRefreshAnnouncements = { announcementsReloadKey++ },
                 onToggleBackgroundZoya = { turnOn ->
                     if (turnOn) {
                         if (apiKey.isEmpty()) {

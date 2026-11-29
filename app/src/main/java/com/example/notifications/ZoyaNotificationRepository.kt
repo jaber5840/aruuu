@@ -82,18 +82,18 @@ class ZoyaNotificationRepository(context: Context) {
             )
         ) ?: return@withContext Result.failure(IllegalStateException("Invalid Supabase URL."))
 
-        val bearerToken = SupabaseAuthManager.currentSession(appContext)
+        val userToken = SupabaseAuthManager.currentSession(appContext)
             ?.takeIf { !it.isExpired() }
             ?.accessToken
-            ?: SupabaseConfig.anonKey()
 
         return@withContext try {
-            val req = Request.Builder()
-                .url(url)
-                .get()
-                .header("apikey", SupabaseConfig.anonKey())
-                .header("Authorization", "Bearer $bearerToken")
-                .build()
+            val req = with(SupabaseConfig) {
+                Request.Builder()
+                    .url(url)
+                    .get()
+                    .withSupabaseHeaders(userToken)
+                    .build()
+            }
 
             SupabaseConfig.httpClient.newCall(req).execute().use { response ->
                 val body = response.body?.string()

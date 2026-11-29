@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +99,7 @@ fun ZoyaNotificationsScreen(
     announcementsError: String?,
     isZoyaRunning: Boolean,
     isZoyaPaused: Boolean,
+    onRefreshAnnouncements: () -> Unit = {},
     onToggleBackgroundZoya: (Boolean) -> Unit,
     onMarkAllSeen: () -> Unit,
     onBack: () -> Unit
@@ -206,8 +208,27 @@ fun ZoyaNotificationsScreen(
                     )
                 }
 
-                // Subtle Admin Login / Logout icon button (regular users never see any sign-in wall)
+                // Refresh & Admin buttons
                 if (isSupabaseConfigured) {
+                    Surface(
+                        color = ObsidianSurfaceVariant.copy(alpha = 0.85f),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, HairlineBorder)
+                    ) {
+                        IconButton(
+                            onClick = onRefreshAnnouncements,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("notifications_refresh_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh updates",
+                                tint = PearlWhite
+                            )
+                        }
+                    }
+
                     Surface(
                         color = if (isAdmin) EmeraldGlow.copy(alpha = 0.16f) else ObsidianSurfaceVariant.copy(alpha = 0.85f),
                         shape = CircleShape,
@@ -628,12 +649,27 @@ fun ZoyaNotificationsScreen(
                             border = BorderStroke(1.dp, CrimsonSoft.copy(alpha = 0.4f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = announcementsError,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CrimsonSoft,
-                                modifier = Modifier.padding(14.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = announcementsError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = CrimsonSoft
+                                )
+                                Button(
+                                    onClick = onRefreshAnnouncements,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SkyGlowPrimary,
+                                        contentColor = ObsidianDeep
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("notifications_retry_button")
+                                ) {
+                                    Text("Retry", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }

@@ -106,6 +106,25 @@ object SupabaseConfig {
         }
     }
 
+    fun isJwtToken(token: String?): Boolean {
+        val t = token?.trim().orEmpty()
+        return t.startsWith("eyJ") && t.count { it == '.' } == 2
+    }
+
+    fun okhttp3.Request.Builder.withSupabaseHeaders(accessToken: String? = null): okhttp3.Request.Builder {
+        val key = anonKey()
+        header("apikey", key)
+        val bearer = when {
+            !accessToken.isNullOrBlank() -> accessToken.trim()
+            isJwtToken(key) -> key
+            else -> null
+        }
+        if (bearer != null) {
+            header("Authorization", "Bearer $bearer")
+        }
+        return this
+    }
+
     const val NOT_CONFIGURED_MESSAGE =
         "Supabase configure kora nei. AI Studio Secrets panel-e SUPABASE_URL ar SUPABASE_ANON_KEY add koro."
 }
