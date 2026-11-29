@@ -101,11 +101,7 @@ class ToolExecutionEngine(private val context: Context) {
         return result.fold(
             onSuccess = { msg -> msg },
             onFailure = { err ->
-                if (err.message == "SIGN_IN_REQUIRED") {
-                    "Not signed in to Google in Yaadein (Brain) tab. Ask the user to sign in with Google in the Yaadein tab to save likes/dislikes in Firebase."
-                } else {
-                    "Failed to save to Brain: ${err.message}"
-                }
+                "Failed to save to Supabase Brain: ${err.message}"
             }
         )
     }
@@ -119,11 +115,7 @@ class ToolExecutionEngine(private val context: Context) {
                 else "No matching item found in Zoya Brain for '$query'."
             },
             onFailure = { err ->
-                if (err.message == "SIGN_IN_REQUIRED") {
-                    "Not signed in to Google in Yaadein (Brain) tab."
-                } else {
-                    "Failed to remove from Brain: ${err.message}"
-                }
+                "Failed to remove from Supabase Brain: ${err.message}"
             }
         )
     }

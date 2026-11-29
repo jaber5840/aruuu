@@ -29,9 +29,9 @@ import com.example.live.ZoyaState
 import com.example.notifications.ZoyaNotificationHelper
 import com.example.notifications.ZoyaNotificationRepository
 import com.example.overlay.ZoyaOverlayManager
+import com.example.supabase.SupabaseAuthManager
+import com.example.supabase.SupabaseConfig
 import com.example.tools.ToolExecutionEngine
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -617,8 +617,7 @@ class ZoyaForegroundService : Service() {
 
     private fun startRealtimeAnnouncementListener() {
         announcementObserverJob?.cancel()
-        val user = Firebase.auth.currentUser ?: return
-        if (user.uid.isBlank()) return
+        if (!SupabaseConfig.isConfigured()) return
         val repo = ZoyaNotificationRepository(this)
         announcementObserverJob = scope.launch {
             repo.observeAnnouncements()
@@ -630,7 +629,7 @@ class ZoyaForegroundService : Service() {
                     ZoyaNotificationHelper.notifyIfNewAnnouncement(
                         context = applicationContext,
                         latest = latest,
-                        skipIfMatchesAuthorUid = Firebase.auth.currentUser?.uid
+                        skipIfMatchesAuthorUid = SupabaseAuthManager.currentSession(applicationContext)?.userId
                     )
                 }
         }

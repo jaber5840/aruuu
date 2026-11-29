@@ -7,8 +7,6 @@ import com.example.brain.BrainCategory
 import com.example.brain.BrainMemory
 import com.example.brain.ZoyaBrainRepository
 import com.example.tools.ToolExecutionEngine
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -298,7 +296,7 @@ class LiveSessionManager(
             })
             add(buildJsonObject {
                 put("name", "saveBrainMemory")
-                put("description", "Save a user's like (posondo), dislike (oposondo), or personal memory into Zoya's Firebase Brain.")
+                put("description", "Save a user's like (posondo), dislike (oposondo), or personal memory into Zoya's Supabase Brain.")
                 putJsonObject("parameters") {
                     put("type", "OBJECT")
                     putJsonObject("properties") {
@@ -316,7 +314,7 @@ class LiveSessionManager(
             })
             add(buildJsonObject {
                 put("name", "removeBrainMemory")
-                put("description", "Remove a previously saved like, dislike, or memory from Zoya's Firebase Brain when the user asks to forget it or changed their mind.")
+                put("description", "Remove a previously saved like, dislike, or memory from Zoya's Supabase Brain when the user asks to forget it or changed their mind.")
                 putJsonObject("parameters") {
                     put("type", "OBJECT")
                     putJsonObject("properties") {
@@ -345,18 +343,13 @@ class LiveSessionManager(
         activeApiKey = apiKey
         isConnecting = true
         scope.launch {
-            val uid = Firebase.auth.currentUser?.uid?.takeIf { it.isNotBlank() }
-            cachedSessionMemories = if (uid != null) {
-                try {
-                    withTimeoutOrNull(1000L) {
-                        ZoyaBrainRepository(context).getMemoriesOnce(uid)
-                    } ?: cachedSessionMemories
-                } catch (e: Exception) {
-                    Log.w("ZoyaDiagnostic", "Could not preload Brain memories: ${e.message}")
-                    cachedSessionMemories
-                }
-            } else {
-                emptyList()
+            cachedSessionMemories = try {
+                withTimeoutOrNull(1000L) {
+                    ZoyaBrainRepository(context).getMemoriesOnce()
+                } ?: cachedSessionMemories
+            } catch (e: Exception) {
+                Log.w("ZoyaDiagnostic", "Could not preload Brain memories: ${e.message}")
+                cachedSessionMemories
             }
 
             if (!isConnecting) return@launch
@@ -716,7 +709,7 @@ class LiveSessionManager(
                 }
             }
             - Remember these likes, dislikes, and memories in every conversation and tailor suggestions to what the user loves while avoiding what they dislike.
-            - Whenever the user states what they like/love/prefer, dislike/hate, or an important personal fact/preference, silently call saveBrainMemory immediately (category='LIKE', 'DISLIKE', or 'MEMORY') so it stays saved in Firebase Brain.
+            - Whenever the user states what they like/love/prefer, dislike/hate, or an important personal fact/preference, silently call saveBrainMemory immediately (category='LIKE', 'DISLIKE', or 'MEMORY') so it stays saved in Supabase Brain.
             - If the user asks you to forget a preference or says they no longer like/dislike something, call removeBrainMemory.
 
             7. LIVE CAMERA VISION (ZOYA VISION):

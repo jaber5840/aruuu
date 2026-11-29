@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -23,27 +22,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,23 +62,24 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.R
 import com.example.brain.BrainCategory
 import com.example.brain.BrainMemory
 import com.example.brain.BrainSource
 import com.example.brain.BrainUiState
 import com.example.brain.ZoyaBrainRepository
 import com.example.brain.ZoyaBrainViewModel
-import com.example.brain.onGoogleSignInClicked
-import com.example.brain.signOutZoyaBrain
+import com.example.supabase.SupabaseAuthManager
+import com.example.supabase.SupabaseConfig
+import com.example.supabase.SupabaseSession
+import com.example.ui.theme.AmberWarm
 import com.example.ui.theme.AuroraTeal
 import com.example.ui.theme.CardBottomShade
 import com.example.ui.theme.CardTopHighlight
@@ -88,8 +94,7 @@ import com.example.ui.theme.RoseSilk
 import com.example.ui.theme.SilverMuted
 import com.example.ui.theme.SkyGlowLight
 import com.example.ui.theme.SkyGlowPrimary
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 private enum class BrainFilter(val label: String) {
     ALL("Sob"),
@@ -100,218 +105,20 @@ private enum class BrainFilter(val label: String) {
 
 @Composable
 fun ZoyaBrainTabContent(
-    currentUser: FirebaseUser?,
-    onRefreshLiveBrain: () -> Unit
-) {
-    if (currentUser == null) {
-        BrainSignInGateScreen()
-    } else {
-        key(currentUser.uid) {
-            ZoyaBrainAuthenticatedContent(
-                currentUser = currentUser,
-                onRefreshLiveBrain = onRefreshLiveBrain
-            )
-        }
-    }
-}
-
-@Composable
-private fun BrainSignInGateScreen() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    var isSigningIn by remember { mutableStateOf(false) }
-    var authError by remember { mutableStateOf<String?>(null) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Text(
-                text = "Zoya Brain",
-                style = MaterialTheme.typography.displayMedium,
-                color = PearlWhite
-            )
-            Text(
-                text = "Yaadein • Tomar posondo & oposondo cloud-e save thakbe",
-                style = MaterialTheme.typography.bodyMedium,
-                color = SkyGlowLight
-            )
-        }
-
-        item {
-            SoftClayBentoCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        color = SkyGlowPrimary.copy(alpha = 0.20f),
-                        shape = CircleShape
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Psychology,
-                            contentDescription = "Zoya Brain",
-                            tint = SkyGlowLight,
-                            modifier = Modifier
-                                .padding(12.dp)
-                                .size(28.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Firebase Brain Sync",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = PearlWhite
-                        )
-                        Text(
-                            text = "Google Sign-In korle Zoya tomar posondo, oposondo aar memory sobsomoy Firebase-e save rakhbe.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = SilverMuted
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    BrainPreviewPill(
-                        label = "Posondo Save",
-                        icon = Icons.Rounded.Favorite,
-                        accent = EmeraldGlow,
-                        modifier = Modifier.weight(1f)
-                    )
-                    BrainPreviewPill(
-                        label = "Oposondo Save",
-                        icon = Icons.Rounded.ThumbDown,
-                        accent = RoseSilk,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                if (authError != null) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Surface(
-                        color = CrimsonSoft.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, CrimsonSoft.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = authError ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PearlWhite,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Button(
-                    onClick = {
-                        isSigningIn = true
-                        authError = null
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = {
-                                isSigningIn = false
-                                Toast.makeText(context, "Zoya Brain Firebase-e connected!", Toast.LENGTH_SHORT).show()
-                            },
-                            onAuthError = { msg ->
-                                isSigningIn = false
-                                authError = msg
-                            },
-                            scope = scope,
-                            onAuthCancelled = {
-                                isSigningIn = false
-                            }
-                        )
-                    },
-                    enabled = !isSigningIn,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SkyGlowPrimary,
-                        contentColor = ObsidianDeep
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("brain_google_signin_button")
-                ) {
-                    if (isSigningIn) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = ObsidianDeep,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Text(
-                            text = "Sign in with Google",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BrainPreviewPill(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        color = accent.copy(alpha = 0.12f),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = PearlWhite,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun ZoyaBrainAuthenticatedContent(
-    currentUser: FirebaseUser,
+    currentSession: SupabaseSession?,
     onRefreshLiveBrain: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val isSupabaseConfigured = remember { SupabaseConfig.isConfigured() }
 
     val viewModel: ZoyaBrainViewModel = viewModel(
-        key = currentUser.uid,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
-                ZoyaBrainViewModel(ZoyaBrainRepository(db), currentUser.uid)
+                ZoyaBrainViewModel(ZoyaBrainRepository(app))
             }
         }
     )
@@ -323,6 +130,7 @@ private fun ZoyaBrainAuthenticatedContent(
     var selectedCategory by remember { mutableStateOf(BrainCategory.LIKE) }
     var draftText by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(BrainFilter.ALL) }
+    var showAccountDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(feedbackMessage) {
         val msg = feedbackMessage
@@ -346,6 +154,8 @@ private fun ZoyaBrainAuthenticatedContent(
         }
     }
 
+    val signedInEmail = currentSession?.takeIf { !it.isAnonymous }?.email
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -368,38 +178,90 @@ private fun ZoyaBrainAuthenticatedContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CloudDone,
-                            contentDescription = "Firebase Synced",
-                            tint = EmeraldGlow,
+                            imageVector = if (isSupabaseConfigured) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                            contentDescription = "Supabase Sync Status",
+                            tint = if (isSupabaseConfigured) EmeraldGlow else AmberWarm,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = currentUser.email ?: currentUser.displayName ?: "Firebase Synced",
+                            text = when {
+                                !isSupabaseConfigured -> "Supabase Setup Pending"
+                                signedInEmail != null -> signedInEmail
+                                else -> "Supabase Synced"
+                            },
                             style = MaterialTheme.typography.labelMedium,
-                            color = SkyGlowLight,
+                            color = if (isSupabaseConfigured) SkyGlowLight else AmberWarm,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                IconButton(
-                    onClick = {
-                        signOutZoyaBrain(
-                            credentialManager = credentialManager,
-                            scope = scope,
-                            onSignOutComplete = {
-                                Toast.makeText(context, "Signed out from Zoya Brain", Toast.LENGTH_SHORT).show()
-                            }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { viewModel.refresh() },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("brain_refresh_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh Zoya Brain",
+                            tint = SilverMuted
                         )
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("brain_signout_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = "Sign out of Google",
-                        tint = SilverMuted
+                    }
+
+                    if (signedInEmail != null) {
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    SupabaseAuthManager.signOut(context)
+                                    viewModel.refresh()
+                                    Toast.makeText(context, "Signed out", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("brain_signout_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = "Sign out",
+                                tint = SilverMuted
+                            )
+                        }
+                    } else if (isSupabaseConfigured) {
+                        IconButton(
+                            onClick = { showAccountDialog = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("brain_account_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = "Optional Email Sync",
+                                tint = SkyGlowLight
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!isSupabaseConfigured) {
+            item {
+                SoftClayBentoCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Supabase Connect Koro",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = AmberWarm,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "AI Studio-r Secrets panel-e SUPABASE_URL ar SUPABASE_ANON_KEY add kore Supabase SQL Editor-e supabase_schema.sql run korlei Zoya Brain auto-sync hobe (kono sign-in lagbe na).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SilverMuted
                     )
                 }
             }
@@ -414,7 +276,7 @@ private fun ZoyaBrainAuthenticatedContent(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Tomar posondo, oposondo ba memory save koro. Kotha bolar somoy-o Zoya nije theke mone rakhbe!",
+                    text = "Tomar posondo, oposondo ba memory save koro. Kotha bolar somoy-o Zoya nije theke Supabase-e mone rakhbe!",
                     style = MaterialTheme.typography.bodySmall,
                     color = SilverMuted
                 )
@@ -511,12 +373,12 @@ private fun ZoyaBrainAuthenticatedContent(
                     }
 
                     Surface(
-                        color = if (isSaving) SkyGlowPrimary.copy(alpha = 0.5f) else SkyGlowPrimary,
+                        color = if (isSaving || !isSupabaseConfigured) SkyGlowPrimary.copy(alpha = 0.45f) else SkyGlowPrimary,
                         shape = CircleShape,
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .clickable(enabled = !isSaving) {
+                            .clickable(enabled = !isSaving && isSupabaseConfigured) {
                                 viewModel.addMemory(selectedCategory, draftText) {
                                     draftText = ""
                                     onRefreshLiveBrain()
@@ -594,7 +456,7 @@ private fun ZoyaBrainAuthenticatedContent(
                                 strokeWidth = 2.dp
                             )
                             Text(
-                                text = "Firebase theke Zoya-r Brain load hocche...",
+                                text = "Supabase theke Zoya-r Brain load hocche...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = SilverMuted
                             )
@@ -607,7 +469,7 @@ private fun ZoyaBrainAuthenticatedContent(
                 item {
                     SoftClayBentoCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Sync Error",
+                            text = "Sync Notice",
                             style = MaterialTheme.typography.titleMedium,
                             color = CrimsonSoft
                         )
@@ -617,6 +479,28 @@ private fun ZoyaBrainAuthenticatedContent(
                             style = MaterialTheme.typography.bodyMedium,
                             color = SilverMuted
                         )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { viewModel.refresh() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SkyGlowPrimary,
+                                    contentColor = ObsidianDeep
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("brain_retry_button")
+                            ) {
+                                Text("Retry", fontWeight = FontWeight.Bold)
+                            }
+                            if (isSupabaseConfigured) {
+                                TextButton(
+                                    onClick = { showAccountDialog = true },
+                                    modifier = Modifier.testTag("brain_email_sync_button")
+                                ) {
+                                    Text("Email Login", color = SkyGlowLight)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -645,7 +529,7 @@ private fun ZoyaBrainAuthenticatedContent(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Upor theke Posondo / Oposondo add koro, ba Zoya ke mukhe bolo — se nijei mone rakhbe.",
+                                    text = "Upor theke Posondo / Oposondo add koro, ba Zoya ke mukhe bolo — se nijei Supabase-e mone rakhbe.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = SilverMuted
                                 )
@@ -667,6 +551,165 @@ private fun ZoyaBrainAuthenticatedContent(
             }
         }
     }
+
+    if (showAccountDialog) {
+        SupabaseEmailAuthDialog(
+            title = "Optional Email Sync",
+            subtitle = "Onno phone-eo tomar Zoya Brain sync korte chaile Email diye sign in / sign up koro.",
+            onDismiss = { showAccountDialog = false },
+            onAuthSuccess = {
+                showAccountDialog = false
+                viewModel.refresh()
+                onRefreshLiveBrain()
+                Toast.makeText(context, "Supabase account connected!", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+}
+
+@Composable
+internal fun SupabaseEmailAuthDialog(
+    title: String,
+    subtitle: String,
+    onDismiss: () -> Unit,
+    onAuthSuccess: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var isSignUpMode by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        containerColor = ObsidianElevated,
+        titleContentColor = PearlWhite,
+        textContentColor = SilverMuted,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        title = {
+            Text(
+                text = if (isSignUpMode) "Create Account" else title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = PearlWhite,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SilverMuted
+                )
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email") },
+                    placeholder = { Text("freefirejaber076@gmail.com") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = PearlWhite,
+                        unfocusedTextColor = PearlWhite,
+                        focusedBorderColor = SkyGlowLight,
+                        unfocusedBorderColor = HairlineBorder,
+                        focusedLabelColor = SkyGlowLight,
+                        unfocusedLabelColor = SilverMuted
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("supabase_email_input")
+                )
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = PearlWhite,
+                        unfocusedTextColor = PearlWhite,
+                        focusedBorderColor = SkyGlowLight,
+                        unfocusedBorderColor = HairlineBorder,
+                        focusedLabelColor = SkyGlowLight,
+                        unfocusedLabelColor = SilverMuted
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("supabase_password_input")
+                )
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CrimsonSoft
+                    )
+                }
+
+                Text(
+                    text = if (isSignUpMode) "Already have an account? Sign In" else "First time? Create Supabase account",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = SkyGlowLight,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(enabled = !isSubmitting) {
+                            isSignUpMode = !isSignUpMode
+                            errorMessage = null
+                        }
+                        .padding(vertical = 4.dp)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !isSubmitting,
+                onClick = {
+                    isSubmitting = true
+                    errorMessage = null
+                    scope.launch {
+                        val res = if (isSignUpMode) {
+                            SupabaseAuthManager.signUpWithEmail(context, email, password)
+                        } else {
+                            SupabaseAuthManager.signInWithEmail(context, email, password)
+                        }
+                        isSubmitting = false
+                        res.fold(
+                            onSuccess = { onAuthSuccess() },
+                            onFailure = { err -> errorMessage = err.message ?: "Authentication failed" }
+                        )
+                    }
+                },
+                modifier = Modifier.testTag("supabase_auth_submit_button")
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = SkyGlowLight
+                    )
+                } else {
+                    Text(
+                        text = if (isSignUpMode) "Sign Up" else "Sign In",
+                        color = EmeraldGlow,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !isSubmitting,
+                onClick = onDismiss
+            ) {
+                Text("Cancel", color = SilverMuted)
+            }
+        }
+    )
 }
 
 @Composable

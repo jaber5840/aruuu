@@ -3,8 +3,8 @@ package com.example.notifications
 import android.app.job.JobParameters
 import android.app.job.JobService
 import android.util.Log
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.example.supabase.SupabaseAuthManager
+import com.example.supabase.SupabaseConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -12,8 +12,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Lightweight background JobService that periodically checks Firestore announcements
- * even when the user has closed the app, delivering update notifications to their phone.
+ * Lightweight background JobService that periodically checks Supabase announcements
+ * even when the user has closed the app, delivering update notifications to their phone
+ * without requiring sign-in.
  */
 class AnnouncementSyncJobService : JobService() {
 
@@ -23,11 +24,11 @@ class AnnouncementSyncJobService : JobService() {
         if (!ZoyaNotificationHelper.isUpdateNotificationsEnabled(applicationContext)) {
             return false
         }
-        val currentUser = Firebase.auth.currentUser
-        if (currentUser == null || currentUser.uid.isBlank()) {
+        if (!SupabaseConfig.isConfigured()) {
             return false
         }
 
+        val currentUid = SupabaseAuthManager.currentSession(applicationContext)?.userId
         val scope = CoroutineScope(Dispatchers.IO + Job())
         jobScope = scope
         scope.launch {
@@ -38,7 +39,7 @@ class AnnouncementSyncJobService : JobService() {
                     ZoyaNotificationHelper.notifyIfNewAnnouncement(
                         context = applicationContext,
                         latest = latest,
-                        skipIfMatchesAuthorUid = currentUser.uid
+                        skipIfMatchesAuthorUid = currentUid
                     )
                 }
             } catch (e: Exception) {

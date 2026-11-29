@@ -31,7 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Mic
@@ -67,12 +69,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
-import com.example.brain.onGoogleSignInClicked
 import com.example.notifications.AnnouncementCategory
 import com.example.notifications.ZoyaAnnouncement
 import com.example.notifications.ZoyaNotificationHelper
 import com.example.notifications.ZoyaNotificationRepository
+import com.example.supabase.SupabaseAuthManager
+import com.example.supabase.SupabaseConfig
+import com.example.supabase.SupabaseSession
 import com.example.ui.theme.AmberWarm
 import com.example.ui.theme.CrimsonSoft
 import com.example.ui.theme.EmeraldGlow
@@ -85,15 +88,11 @@ import com.example.ui.theme.PearlWhite
 import com.example.ui.theme.SilverMuted
 import com.example.ui.theme.SkyGlowLight
 import com.example.ui.theme.SkyGlowPrimary
-import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun ZoyaNotificationsScreen(
-    currentUser: FirebaseUser?,
+    currentSession: SupabaseSession?,
     announcements: List<ZoyaAnnouncement>,
     isLoadingAnnouncements: Boolean,
     announcementsError: String?,
@@ -108,7 +107,7 @@ fun ZoyaNotificationsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repository = remember(context) { ZoyaNotificationRepository(context) }
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val isSupabaseConfigured = remember { SupabaseConfig.isConfigured() }
 
     var updatesEnabled by remember {
         mutableStateOf(ZoyaNotificationHelper.isUpdateNotificationsEnabled(context))
@@ -130,20 +129,21 @@ fun ZoyaNotificationsScreen(
         }
     }
 
-    // Mark newest announcement as seen whenever screen opens or new item loads
     LaunchedEffect(announcements.firstOrNull()?.id) {
         if (announcements.isNotEmpty()) {
             onMarkAllSeen()
         }
     }
 
-    val isAdmin = ZoyaNotificationRepository.isAdminEmail(currentUser?.email)
+    val isAdmin = currentSession != null &&
+        !currentSession.isAnonymous &&
+        ZoyaNotificationRepository.isAdminEmail(currentSession.email)
 
     var titleDraft by remember { mutableStateOf("") }
     var messageDraft by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(AnnouncementCategory.UPDATE) }
     var isSending by remember { mutableStateOf(false) }
-    var isSigningIn by remember { mutableStateOf(false) }
+    var showAdminLoginDialog by remember { mutableStateOf(false) }
 
     val zoyaActiveInBg = isZoyaRunning && !isZoyaPaused
 
@@ -200,10 +200,44 @@ fun ZoyaNotificationsScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (isAdmin) "Admin Broadcast Mode • Jaber Sir" else "Zoya updates & background controls",
+                        text = if (isAdmin) "Admin Broadcast Mode • ${currentSession?.email}" else "Zoya updates & background controls",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isAdmin) EmeraldGlow else SilverMuted
                     )
+                }
+
+                // Subtle Admin Login / Logout icon button (regular users never see any sign-in wall)
+                if (isSupabaseConfigured) {
+                    Surface(
+                        color = if (isAdmin) EmeraldGlow.copy(alpha = 0.16f) else ObsidianSurfaceVariant.copy(alpha = 0.85f),
+                        shape = CircleShape,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isAdmin) EmeraldGlow.copy(alpha = 0.55f) else HairlineBorder
+                        )
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (isAdmin) {
+                                    scope.launch {
+                                        SupabaseAuthManager.signOut(context)
+                                        Toast.makeText(context, "Admin signed out", Toast.LENGTH_SHORT).show()
+                                    }
+                                } else {
+                                    showAdminLoginDialog = true
+                                }
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("notifications_admin_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isAdmin) Icons.AutoMirrored.Rounded.Logout else Icons.Rounded.AdminPanelSettings,
+                                contentDescription = if (isAdmin) "Admin sign out" else "Admin broadcast login",
+                                tint = if (isAdmin) EmeraldGlow else SilverMuted
+                            )
+                        }
+                    }
                 }
             }
 
@@ -348,82 +382,35 @@ fun ZoyaNotificationsScreen(
                     }
                 }
 
-                // 2. Sign-in prompt if not authenticated yet
-                if (currentUser == null) {
-                    item(key = "signin_card") {
+                if (!isSupabaseConfigured) {
+                    item(key = "supabase_setup_notice") {
                         Surface(
                             color = ObsidianElevated.copy(alpha = 0.92f),
-                            shape = RoundedCornerShape(22.dp),
-                            border = BorderStroke(1.dp, SkyGlowPrimary.copy(alpha = 0.38f)),
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.dp, AmberWarm.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "Google Sign-In kore live updates pao",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = PearlWhite,
+                                    text = "Supabase Setup Pending",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = AmberWarm,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Sob user-der mobile-e live update notification pabar jonno (ar Admin Broadcast unlock korte) Google diye sign in koro.",
+                                    text = "AI Studio Secrets panel-e SUPABASE_URL ar SUPABASE_ANON_KEY add korlei sob user-der kache live update notifications jabe (sign-in charai).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SilverMuted
                                 )
-                                Button(
-                                    onClick = {
-                                        if (isSigningIn) return@Button
-                                        isSigningIn = true
-                                        onGoogleSignInClicked(
-                                            context = context,
-                                            credentialManager = credentialManager,
-                                            onAuthSuccess = {
-                                                isSigningIn = false
-                                                ZoyaNotificationHelper.scheduleBackgroundAnnouncementSync(context)
-                                                Toast.makeText(context, "Signed in!", Toast.LENGTH_SHORT).show()
-                                            },
-                                            onAuthError = { msg ->
-                                                isSigningIn = false
-                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                            },
-                                            scope = scope,
-                                            onAuthCancelled = {
-                                                isSigningIn = false
-                                            }
-                                        )
-                                    },
-                                    enabled = !isSigningIn,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = SkyGlowPrimary,
-                                        contentColor = ObsidianDeep
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("notifications_google_signin_button")
-                                ) {
-                                    if (isSigningIn) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(20.dp),
-                                            strokeWidth = 2.dp,
-                                            color = ObsidianDeep
-                                        )
-                                    } else {
-                                        Text(
-                                            text = "Sign in with Google",
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
                 }
 
-                // 3. Admin Broadcast Composer (visible ONLY for Jaber Sir: jabervai1013@gmail.com)
+                // 2. Admin Broadcast Composer (visible ONLY when Admin is signed in via top-right shield button)
                 if (isAdmin) {
                     item(key = "admin_broadcast_card") {
                         Surface(
@@ -460,7 +447,6 @@ fun ZoyaNotificationsScreen(
                                     color = SilverMuted
                                 )
 
-                                // Category Selector Pills
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -502,7 +488,7 @@ fun ZoyaNotificationsScreen(
                                         }
                                     },
                                     label = { Text("Update Title") },
-                                    placeholder = { Text("e.g. Zoya v1.7 New Update!") },
+                                    placeholder = { Text("e.g. Zoya v1.8 New Update!") },
                                     singleLine = true,
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedTextColor = PearlWhite,
@@ -611,7 +597,7 @@ fun ZoyaNotificationsScreen(
                     }
                 }
 
-                // 4. Recent Updates Header
+                // 3. Recent Updates Header
                 item(key = "updates_header") {
                     Row(
                         modifier = Modifier
@@ -724,6 +710,20 @@ fun ZoyaNotificationsScreen(
             }
         }
     }
+
+    if (showAdminLoginDialog) {
+        SupabaseEmailAuthDialog(
+            title = "Admin Broadcast Login",
+            subtitle = "Update pathanor jonno Admin email (jabervai1013@gmail.com / freefirejaber076@gmail.com) diye Supabase-e login koro.",
+            onDismiss = { showAdminLoginDialog = false },
+            onAuthSuccess = {
+                showAdminLoginDialog = false
+                ZoyaNotificationHelper.scheduleBackgroundAnnouncementSync(context)
+                ZoyaNotificationRepository.notifyChanged()
+                Toast.makeText(context, "Admin mode ready!", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
 }
 
 @Composable
@@ -738,14 +738,7 @@ private fun AnnouncementCard(
         AnnouncementCategory.ANNOUNCEMENT -> EmeraldGlow
         AnnouncementCategory.ALERT -> AmberWarm
     }
-    val dateLabel = remember(item.createdAt) {
-        val date: Date? = item.createdAt?.toDate()
-        if (date != null) {
-            SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(date)
-        } else {
-            "Just now"
-        }
-    }
+    val dateLabel = remember(item.createdAt) { item.formattedDateLabel() }
 
     Surface(
         color = ObsidianSurface.copy(alpha = 0.9f),

@@ -106,12 +106,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.ZoyaForegroundService
-import com.example.brain.attemptAutoSignIn
-import com.example.brain.authStateFlow
 import com.example.live.EmotionalTone
 import com.example.live.VoicePreviewPlayer
 import com.example.live.ZoyaLanguage
@@ -121,11 +118,10 @@ import com.example.notifications.ZoyaAnnouncement
 import com.example.notifications.ZoyaNotificationHelper
 import com.example.notifications.ZoyaNotificationRepository
 import com.example.overlay.ZoyaOverlayManager
+import com.example.supabase.SupabaseAuthManager
+import com.example.supabase.SupabaseConfig
 import com.example.update.GitHubUpdateChecker
 import com.example.update.UpdateCheckResult
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
@@ -260,25 +256,11 @@ fun ZoyaScreen(openNotificationsTrigger: Int = 0) {
         triggerUpdateCheck(autoShowOnlyIfAvailable = true)
     }
 
-    val firebaseAuth = remember { Firebase.auth }
-    val currentUser by firebaseAuth.authStateFlow()
-        .collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser)
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val currentSession by SupabaseAuthManager.sessionFlow(context)
+        .collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(650L)
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {},
-            onUnauthenticated = {},
-            scope = coroutineScope
-        )
-    }
-
-    LaunchedEffect(currentUser?.uid) {
-        val uid = currentUser?.uid
-        if (uid.isNullOrBlank()) {
+        if (!SupabaseConfig.isConfigured()) {
             announcements = emptyList()
             isLoadingAnnouncements = false
             announcementsError = null
@@ -288,12 +270,9 @@ fun ZoyaScreen(openNotificationsTrigger: Int = 0) {
         announcementsError = null
         notificationRepo.observeAnnouncements()
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
+                if (error is CancellationException) throw error
                 isLoadingAnnouncements = false
-                announcementsError = firestoreError?.localizedMessage ?: error.localizedMessage ?: "Could not load updates."
+                announcementsError = error.localizedMessage ?: "Could not load updates."
             }
             .collect { list ->
                 isLoadingAnnouncements = false
@@ -304,7 +283,7 @@ fun ZoyaScreen(openNotificationsTrigger: Int = 0) {
                     ZoyaNotificationHelper.notifyIfNewAnnouncement(
                         context = context,
                         latest = latest,
-                        skipIfMatchesAuthorUid = uid
+                        skipIfMatchesAuthorUid = SupabaseAuthManager.currentSession(context)?.userId
                     )
                 }
             }
@@ -451,7 +430,7 @@ fun ZoyaScreen(openNotificationsTrigger: Int = 0) {
                         )
 
                         ZoyaTab.PERSONA -> ZoyaBrainTabContent(
-                            currentUser = currentUser,
+                            currentSession = currentSession,
                             onRefreshLiveBrain = {
                                 ZoyaForegroundService.activeService?.refreshSession()
                             }
@@ -561,7 +540,7 @@ fun ZoyaScreen(openNotificationsTrigger: Int = 0) {
                 onBack = { activeSubScreen = ZoyaSubScreen.NONE }
             )
             ZoyaSubScreen.NOTIFICATIONS -> ZoyaNotificationsScreen(
-                currentUser = currentUser,
+                currentSession = currentSession,
                 announcements = announcements,
                 isLoadingAnnouncements = isLoadingAnnouncements,
                 announcementsError = announcementsError,

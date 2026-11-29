@@ -1,10 +1,7 @@
 package com.example.brain
 
-import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 enum class BrainCategory(
     val wireValue: String,
@@ -17,7 +14,7 @@ enum class BrainCategory(
 
     companion object {
         fun fromWire(raw: String?): BrainCategory {
-            return entries.firstOrNull { it.wireValue.equals(raw, ignoreCase = true) } ?: MEMORY
+            return entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) } ?: MEMORY
         }
     }
 }
@@ -31,21 +28,20 @@ enum class BrainSource(
 
     companion object {
         fun fromWire(raw: String?): BrainSource {
-            return entries.firstOrNull { it.wireValue.equals(raw, ignoreCase = true) } ?: MANUAL
+            return entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) } ?: MANUAL
         }
     }
 }
 
-@Keep
-@IgnoreExtraProperties
+@Serializable
 data class BrainMemory(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    @SerialName("user_id") val userId: String = "",
     val category: String = BrainCategory.LIKE.wireValue,
     val content: String = "",
     val source: String = BrainSource.MANUAL.wireValue,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null
 ) {
     fun resolvedCategory(): BrainCategory = BrainCategory.fromWire(category)
     fun resolvedSource(): BrainSource = BrainSource.fromWire(source)

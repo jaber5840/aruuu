@@ -3,13 +3,13 @@ package com.example.brain
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -20,21 +20,22 @@ sealed interface BrainUiState {
     data class Error(val message: String) : BrainUiState
 }
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ZoyaBrainViewModel(
-    private val repository: ZoyaBrainRepository,
-    private val currentUserId: String
+    private val repository: ZoyaBrainRepository
 ) : ViewModel() {
 
-    val uiState: StateFlow<BrainUiState> = repository.observeMemories(currentUserId)
-        .map<List<BrainMemory>, BrainUiState> { BrainUiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing Zoya Brain memories", rootError)
-            emit(BrainUiState.Error(rootError.message ?: "Failed to sync Zoya Brain memories"))
+    private val reloadTrigger = MutableStateFlow(0)
+
+    val uiState: StateFlow<BrainUiState> = reloadTrigger
+        .flatMapLatest {
+            repository.observeMemories()
+                .map<List<BrainMemory>, BrainUiState> { BrainUiState.Success(it) }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "Error observing Zoya Brain memories", error)
+                    emit(BrainUiState.Error(error.message ?: "Failed to sync Zoya Brain memories"))
+                }
         }
         .stateIn(
             scope = viewModelScope,
@@ -47,6 +48,10 @@ class ZoyaBrainViewModel(
 
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
+
+    fun refresh() {
+        reloadTrigger.value++
+    }
 
     fun addMemory(
         category: BrainCategory,
@@ -65,7 +70,6 @@ class ZoyaBrainViewModel(
         viewModelScope.launch {
             _isSaving.value = true
             val result = repository.addMemory(
-                userId = currentUserId,
                 category = category,
                 content = trimmed,
                 source = BrainSource.MANUAL
@@ -88,7 +92,6 @@ class ZoyaBrainViewModel(
         viewModelScope.launch {
             _isSaving.value = true
             val result = repository.updateMemory(
-                userId = currentUserId,
                 memoryId = memory.id,
                 category = newCategory,
                 content = memory.content,
@@ -110,7 +113,7 @@ class ZoyaBrainViewModel(
     fun deleteMemory(memory: BrainMemory, onComplete: () -> Unit = {}) {
         if (memory.id.isBlank()) return
         viewModelScope.launch {
-            val result = repository.deleteMemory(currentUserId, memory.id)
+            val result = repository.deleteMemory(memory.id)
             result.fold(
                 onSuccess = {
                     _feedbackMessage.value = "Removed from Zoya Brain"
