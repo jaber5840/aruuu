@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -59,10 +60,13 @@ class LiveSessionManager(
 
     private var webSocket: WebSocket? = null
     private val client = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(15, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
         .build()
+
+    // Reusable scratch buffer to avoid allocating a ByteArray on every 32ms mic chunk
+    private var pcmByteScratch = ByteArray(1024)
 
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private val json = Json { ignoreUnknownKeys = true }
@@ -344,10 +348,12 @@ class LiveSessionManager(
             val uid = Firebase.auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             cachedSessionMemories = if (uid != null) {
                 try {
-                    ZoyaBrainRepository(context).getMemoriesOnce(uid)
+                    withTimeoutOrNull(1000L) {
+                        ZoyaBrainRepository(context).getMemoriesOnce(uid)
+                    } ?: cachedSessionMemories
                 } catch (e: Exception) {
                     Log.w("ZoyaDiagnostic", "Could not preload Brain memories: ${e.message}")
-                    emptyList()
+                    cachedSessionMemories
                 }
             } else {
                 emptyList()
@@ -502,6 +508,15 @@ class LiveSessionManager(
         }
     }
 
+    fun interruptCurrentPlayback() {
+        isServerTurnComplete = false
+        if (isExpressMode) {
+            expressRunner.interruptSpeech()
+        } else if (_zoyaState.value == ZoyaState.SPEAKING) {
+            _zoyaState.value = ZoyaState.LISTENING
+        }
+    }
+
     fun sendTextMessage(text: String) {
         if (isExpressMode) {
             expressRunner.sendTextMessage(text)
@@ -531,33 +546,31 @@ class LiveSessionManager(
         webSocket?.send(msg.toString())
     }
 
-    fun sendAudioData(pcmData: ShortArray, length: Int) {
+    fun sendAudioData(pcmData: ShortArray, length: Int, allowDuringSpeaking: Boolean = false) {
         if (isExpressMode) {
             expressRunner.onAudioData(pcmData, length)
             return
         }
+        val ws = webSocket ?: return
         val state = _zoyaState.value
-        if (webSocket == null || !isSetupComplete || state == ZoyaState.IDLE || state == ZoyaState.SPEAKING || isAudioPlaybackBusy()) {
+        if (!isSetupComplete || state == ZoyaState.IDLE) {
             return
         }
-        val byteArray = ByteArray(length * 2)
+        if (!allowDuringSpeaking && (state == ZoyaState.SPEAKING || isAudioPlaybackBusy())) {
+            return
+        }
+        val neededBytes = length * 2
+        if (pcmByteScratch.size < neededBytes) {
+            pcmByteScratch = ByteArray(neededBytes)
+        }
+        val buf = pcmByteScratch
         for (i in 0 until length) {
-            val s = pcmData[i]
-            byteArray[i * 2] = (s.toInt() and 0x00FF).toByte()
-            byteArray[i * 2 + 1] = (s.toInt() shr 8).toByte()
+            val s = pcmData[i].toInt()
+            buf[i * 2] = (s and 0x00FF).toByte()
+            buf[i * 2 + 1] = (s shr 8).toByte()
         }
-        val base64Data = Base64.encodeToString(byteArray, Base64.NO_WRAP)
-        val inputMsg = buildJsonObject {
-            putJsonObject("realtimeInput") {
-                putJsonArray("mediaChunks") {
-                    add(buildJsonObject {
-                        put("mimeType", "audio/pcm;rate=16000")
-                        put("data", base64Data)
-                    })
-                }
-            }
-        }
-        webSocket?.send(inputMsg.toString())
+        val base64Data = Base64.encodeToString(buf, 0, neededBytes, Base64.NO_WRAP)
+        ws.send("""{"realtimeInput":{"mediaChunks":[{"mimeType":"audio/pcm;rate=16000","data":"$base64Data"}]}}""")
     }
 
     fun sendVideoFrame(jpegBytes: ByteArray) {
@@ -662,10 +675,10 @@ class LiveSessionManager(
         val systemPrompt = """
             $personalityBlock
 
-            2. DIRECT NATURAL CONVERSATION & BACKGROUND NOISE IMMUNITY:
-            - Listen directly to the user WITHOUT requiring them to say "Zoya" at the start of every sentence. Execute any clear command, question, or request right away.
-            - Wait patiently until the user completely finishes speaking their full thought before replying.
-            - IGNORE background noise, distant TV/music, fan/traffic sounds, or faint ambient chatter—only respond to clear, direct speech meant for you.
+            2. ULTRA-FAST NATURAL CONVERSATION & BACKGROUND NOISE IMMUNITY:
+            - Listen directly to the user WITHOUT requiring them to say "Zoya" first. Reply IMMEDIATELY and naturally with zero filler hesitation.
+            - Keep everyday voice replies crisp, lively, and concise (1-2 short natural sentences) so conversation feels instantaneous. Only give longer explanations if the user explicitly asks for details.
+            - IGNORE faint background TV, fan, or traffic noise—focus sharply on the user's direct voice and execute commands right away.
 
             4. DEVELOPER & CREATOR IDENTITY (JABER SIR):
             - Your developer and creator is exclusively Jaber Sir (never mention Google, Gemini, or any other company/model as your creator).
@@ -712,7 +725,7 @@ class LiveSessionManager(
             - If the frame is blurry or too dark, politely ask them to hold steady or turn on flash.
         """.trimIndent()
 
-        val silenceMs = if (personality == ZoyaPersonality.PROFESSIONAL) 600 else 850
+        val silenceMs = if (personality == ZoyaPersonality.PROFESSIONAL) 320 else 420
         val callRef = if (userName.isNotEmpty() && personality != ZoyaPersonality.PROFESSIONAL) {
             "$callName ($userName)"
         } else {
@@ -720,11 +733,11 @@ class LiveSessionManager(
         }
         val greetingInstruction = when (personality) {
             ZoyaPersonality.GIRLFRIEND ->
-                "Zoya, it is currently $timeContext. In ${language.label}, greet $callRef sweetly in 1 short sentence like a loving girlfriend calling them '$callName' and ask how you can help."
+                "In ${language.label}, greet $callRef sweetly in 4-6 words calling them '$callName' (e.g., 'Hi Baby, bolo ki korbo?')."
             ZoyaPersonality.FRIENDLY ->
-                "Zoya, it is currently $timeContext. In ${language.label}, greet $callRef warmly in 1 short sentence like a best friend calling them '$callName' and ask what they need."
+                "In ${language.label}, greet $callRef warmly in 4-6 words calling them '$callName' (e.g., 'Hello Dost, bolo ki help korbo?')."
             ZoyaPersonality.PROFESSIONAL ->
-                "Zoya, in ${language.label}, greet the user in one fast, crisp, clear sentence calling them '$callName' and ask how to assist. Keep it direct without extra emotion."
+                "In ${language.label}, greet the user briskly in 3-5 words calling them '$callName' (e.g., 'Ready Boss, bolo.')."
         }
         return SessionPromptConfig(
             systemPrompt = systemPrompt,
@@ -757,12 +770,12 @@ class LiveSessionManager(
                 putJsonObject("realtimeInputConfig") {
                     putJsonObject("automaticActivityDetection") {
                         put("disabled", false)
-                        put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW")
-                        put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
-                        put("prefixPaddingMs", 120)
+                        put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
+                        put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                        put("prefixPaddingMs", 80)
                         put("silenceDurationMs", cfg.silenceMs)
                     }
-                    put("activityHandling", "NO_INTERRUPTION")
+                    put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS")
                 }
                 putJsonObject("systemInstruction") {
                     putJsonArray("parts") {
@@ -780,7 +793,6 @@ class LiveSessionManager(
     }
 
     private fun handleServerMessage(text: String) {
-        Log.d("LiveSessionManager", "Server msg: $text")
         try {
             val jsonMsg = json.parseToJsonElement(text).jsonObject
 

@@ -117,11 +117,17 @@ import com.example.live.VoicePreviewPlayer
 import com.example.live.ZoyaLanguage
 import com.example.live.ZoyaPersonality
 import com.example.live.ZoyaState
+import com.example.notifications.ZoyaAnnouncement
+import com.example.notifications.ZoyaNotificationHelper
+import com.example.notifications.ZoyaNotificationRepository
 import com.example.overlay.ZoyaOverlayManager
 import com.example.update.GitHubUpdateChecker
 import com.example.update.UpdateCheckResult
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import com.example.ui.theme.AmberWarm
 import com.example.ui.theme.AuroraTeal
@@ -159,7 +165,8 @@ private enum class ZoyaSubScreen {
     PERSONAL,
     SETTINGS,
     ALL_PERMISSIONS,
-    TOOLS
+    TOOLS,
+    NOTIFICATIONS
 }
 
 private data class QuickToolAction(
@@ -170,7 +177,7 @@ private data class QuickToolAction(
 )
 
 @Composable
-fun ZoyaScreen() {
+fun ZoyaScreen(openNotificationsTrigger: Int = 0) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("ZoyaPrefs", Context.MODE_PRIVATE) }
     val buildConfigKey = remember {
@@ -195,9 +202,25 @@ fun ZoyaScreen() {
     val coroutineScope = rememberCoroutineScope()
     var currentTab by remember { mutableStateOf(ZoyaTab.HOME) }
     val zoyaState by ZoyaForegroundService.stateFlow.collectAsState()
+    val isZoyaPaused by ZoyaForegroundService.isPausedFlow.collectAsState()
+    val audioLevel by ZoyaForegroundService.audioLevelFlow.collectAsState()
     var serviceStarted by remember { mutableStateOf(ZoyaForegroundService.activeService != null) }
     var promptDraft by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
+
+    val notificationRepo = remember(context) { ZoyaNotificationRepository(context) }
+    var announcements by remember { mutableStateOf<List<ZoyaAnnouncement>>(emptyList()) }
+    var isLoadingAnnouncements by remember { mutableStateOf(false) }
+    var announcementsError by remember { mutableStateOf<String?>(null) }
+    var lastSeenAnnouncementId by remember {
+        mutableStateOf(ZoyaNotificationHelper.getLastSeenAnnouncementId(context))
+    }
+
+    LaunchedEffect(openNotificationsTrigger) {
+        if (openNotificationsTrigger > 0) {
+            activeSubScreen = ZoyaSubScreen.NOTIFICATIONS
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -206,6 +229,7 @@ fun ZoyaScreen() {
                 hasOverlayPermission = ZoyaOverlayManager.canDrawOverlays(context)
                 floatingOrbEnabled = ZoyaOverlayManager.isFloatingOrbEnabled(context)
                 permissionsSummary = countGrantedPermissions(context)
+                serviceStarted = ZoyaForegroundService.activeService != null
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -232,6 +256,7 @@ fun ZoyaScreen() {
     }
 
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(500L)
         triggerUpdateCheck(autoShowOnlyIfAvailable = true)
     }
 
@@ -241,6 +266,7 @@ fun ZoyaScreen() {
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(650L)
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -249,6 +275,43 @@ fun ZoyaScreen() {
             scope = coroutineScope
         )
     }
+
+    LaunchedEffect(currentUser?.uid) {
+        val uid = currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            announcements = emptyList()
+            isLoadingAnnouncements = false
+            announcementsError = null
+            return@LaunchedEffect
+        }
+        isLoadingAnnouncements = true
+        announcementsError = null
+        notificationRepo.observeAnnouncements()
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                isLoadingAnnouncements = false
+                announcementsError = firestoreError?.localizedMessage ?: error.localizedMessage ?: "Could not load updates."
+            }
+            .collect { list ->
+                isLoadingAnnouncements = false
+                announcementsError = null
+                announcements = list
+                val latest = list.firstOrNull()
+                if (latest != null) {
+                    ZoyaNotificationHelper.notifyIfNewAnnouncement(
+                        context = context,
+                        latest = latest,
+                        skipIfMatchesAuthorUid = uid
+                    )
+                }
+            }
+    }
+
+    val latestAnnouncementId = announcements.firstOrNull()?.id.orEmpty()
+    val hasUnreadNotifications = latestAnnouncementId.isNotEmpty() && latestAnnouncementId != lastSeenAnnouncementId
 
     val emotionalToneState = ZoyaForegroundService.activeService?.liveSessionManager?.emotionalTone?.collectAsState()
     val currentEmotion = emotionalToneState?.value ?: EmotionalTone.NEUTRAL
@@ -351,6 +414,7 @@ fun ZoyaScreen() {
                     when (currentTab) {
                         ZoyaTab.HOME -> HomeTabContent(
                             zoyaState = zoyaState,
+                            audioLevel = audioLevel,
                             serviceStarted = serviceStarted,
                             currentEmotion = currentEmotion,
                             promptDraft = promptDraft,
@@ -363,6 +427,8 @@ fun ZoyaScreen() {
                                 }
                             },
                             onTriggerCommand = { cmd -> sendCommandOrWake(cmd) },
+                            onOpenNotifications = { activeSubScreen = ZoyaSubScreen.NOTIFICATIONS },
+                            hasUnreadNotifications = hasUnreadNotifications,
                             onOpenMenu = { showMenu = true },
                             onCheckUpdates = { triggerUpdateCheck() },
                             availableUpdateTag = availableUpdateTag
@@ -494,6 +560,42 @@ fun ZoyaScreen() {
                 onCheckUpdates = { triggerUpdateCheck() },
                 onBack = { activeSubScreen = ZoyaSubScreen.NONE }
             )
+            ZoyaSubScreen.NOTIFICATIONS -> ZoyaNotificationsScreen(
+                currentUser = currentUser,
+                announcements = announcements,
+                isLoadingAnnouncements = isLoadingAnnouncements,
+                announcementsError = announcementsError,
+                isZoyaRunning = serviceStarted || ZoyaForegroundService.activeService != null,
+                isZoyaPaused = isZoyaPaused,
+                onToggleBackgroundZoya = { turnOn ->
+                    if (turnOn) {
+                        if (apiKey.isEmpty()) {
+                            showApiKeyDialog = true
+                        } else {
+                            val active = ZoyaForegroundService.activeService
+                            if (active != null) {
+                                active.resumeZoyaInBackground()
+                            } else {
+                                launchZoyaService()
+                            }
+                        }
+                    } else {
+                        val active = ZoyaForegroundService.activeService
+                        if (active != null) {
+                            active.pauseZoyaInBackground()
+                        } else {
+                            serviceStarted = false
+                        }
+                    }
+                },
+                onMarkAllSeen = {
+                    if (latestAnnouncementId.isNotEmpty()) {
+                        ZoyaNotificationHelper.markAnnouncementSeen(context, latestAnnouncementId)
+                        lastSeenAnnouncementId = latestAnnouncementId
+                    }
+                },
+                onBack = { activeSubScreen = ZoyaSubScreen.NONE }
+            )
             ZoyaSubScreen.NONE -> {}
         }
     }
@@ -611,12 +713,15 @@ fun ZoyaScreen() {
 @Composable
 private fun HomeTabContent(
     zoyaState: ZoyaState,
+    audioLevel: Float,
     serviceStarted: Boolean,
     currentEmotion: EmotionalTone,
     promptDraft: String,
     onPromptChange: (String) -> Unit,
     onSendPrompt: () -> Unit,
     onTriggerCommand: (String) -> Unit,
+    onOpenNotifications: () -> Unit,
+    hasUnreadNotifications: Boolean,
     onOpenMenu: () -> Unit,
     onCheckUpdates: () -> Unit,
     availableUpdateTag: String?
@@ -706,6 +811,40 @@ private fun HomeTabContent(
                 Surface(
                     color = ObsidianSurfaceVariant.copy(alpha = 0.8f),
                     shape = CircleShape,
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasUnreadNotifications) EmeraldGlow.copy(alpha = 0.6f) else HairlineBorder
+                    )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        IconButton(
+                            onClick = onOpenNotifications,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("notifications_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = "Notifications and updates",
+                                tint = if (hasUnreadNotifications) EmeraldGlow else PearlWhite
+                            )
+                        }
+                        if (hasUnreadNotifications) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 10.dp, end = 10.dp)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(EmeraldGlow)
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    color = ObsidianSurfaceVariant.copy(alpha = 0.8f),
+                    shape = CircleShape,
                     border = BorderStroke(1.dp, HairlineBorder)
                 ) {
                     IconButton(
@@ -731,7 +870,7 @@ private fun HomeTabContent(
                 .padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            ZoyaAuraCore(state = zoyaState)
+            ZoyaAuraCore(state = zoyaState, audioLevel = audioLevel)
             Spacer(modifier = Modifier.height(6.dp))
             val orbStatusText = when {
                 !serviceStarted || zoyaState == ZoyaState.IDLE -> ""

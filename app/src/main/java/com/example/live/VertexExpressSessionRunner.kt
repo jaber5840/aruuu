@@ -121,7 +121,7 @@ internal class VertexExpressSessionRunner(
         this.toolsJson = toolsJson
         this.currentPersonality = personality
         this.currentLanguage = language
-        this.silenceWindowMs = silenceMs.coerceIn(600L, 1200L)
+        this.silenceWindowMs = silenceMs.coerceIn(380L, 650L)
         this.active = true
         this.runnerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         synchronized(historyLock) {
@@ -200,7 +200,7 @@ internal class VertexExpressSessionRunner(
         if (!active) return
         val state = zoyaState.value
         val now = System.currentTimeMillis()
-        if (state != ZoyaState.LISTENING || (now - lastTtsDoneMs) < 380L) {
+        if (state != ZoyaState.LISTENING || (now - lastTtsDoneMs) < 150L) {
             resetAudioBuffers()
             return
         }
@@ -218,7 +218,7 @@ internal class VertexExpressSessionRunner(
 
         var readyAudioToSend: ByteArray? = null
         synchronized(audioLock) {
-            if (rms > 90.0) {
+            if (rms > 65.0) {
                 if (!speechActive) {
                     speechActive = true
                     if (preRollBuffer.size() > 0) {
@@ -243,15 +243,15 @@ internal class VertexExpressSessionRunner(
                         val captured = speechBuffer.toByteArray()
                         speechBuffer.reset()
                         speechActive = false
-                        // Only send if at least ~400ms of speech audio captured (16kHz * 2 bytes * 0.4 = 12800)
-                        if (captured.size >= 12_800) {
+                        // Send even crisp short commands (~250ms = 8000 bytes at 16kHz PCM16)
+                        if (captured.size >= 8_000) {
                             readyAudioToSend = captured
                         }
                     }
                 } else {
-                    if (preRollBuffer.size() > 12_800) {
+                    if (preRollBuffer.size() > 10_240) {
                         val existing = preRollBuffer.toByteArray()
-                        val keepFrom = (existing.size - 6400).coerceAtLeast(0)
+                        val keepFrom = (existing.size - 5120).coerceAtLeast(0)
                         preRollBuffer.reset()
                         preRollBuffer.write(existing, keepFrom, existing.size - keepFrom)
                     }
@@ -463,7 +463,8 @@ internal class VertexExpressSessionRunner(
                         }
                     }
                     putJsonObject("generationConfig") {
-                        put("temperature", 0.7)
+                        put("temperature", 0.6)
+                        put("maxOutputTokens", 160)
                         if (includeThinking) {
                             putJsonObject("thinkingConfig") {
                                 put("thinkingBudget", 0)
@@ -532,7 +533,15 @@ internal class VertexExpressSessionRunner(
                         engineRef.setLanguage(Locale.US)
                     }
                 }
-                engineRef.setSpeechRate(if (personality == ZoyaPersonality.PROFESSIONAL) 1.08f else 0.98f)
+                try {
+                    val bestVoice = engineRef.voices
+                        ?.filter { !it.isNetworkConnectionRequired && it.locale.language == targetLocale.language }
+                        ?.maxByOrNull { it.quality }
+                    if (bestVoice != null) {
+                        engineRef.voice = bestVoice
+                    }
+                } catch (_: Exception) {}
+                engineRef.setSpeechRate(if (personality == ZoyaPersonality.PROFESSIONAL) 1.14f else 1.04f)
                 engineRef.setPitch(1.06f)
                 engineRef.setAudioAttributes(
                     AudioAttributes.Builder()

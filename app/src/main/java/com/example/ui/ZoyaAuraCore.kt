@@ -283,9 +283,16 @@ fun ObsidianAuroraBackdrop(
 @Composable
 fun ZoyaAuraCore(
     state: ZoyaState,
+    audioLevel: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val geometry = remember { CircuitSphereGeometry() }
+
+    val smoothLevel by animateFloatAsState(
+        targetValue = audioLevel.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 80),
+        label = "orbAudioLevel"
+    )
 
     val lineAccentState = animateColorAsState(
         targetValue = when (state) {
@@ -325,11 +332,11 @@ fun ZoyaAuraCore(
     val targetSpeed by animateFloatAsState(
         targetValue = when (state) {
             ZoyaState.IDLE -> 0.42f
-            ZoyaState.LISTENING -> 0.85f
+            ZoyaState.LISTENING -> 0.85f + smoothLevel * 0.75f
             ZoyaState.THINKING -> 1.55f
-            ZoyaState.SPEAKING -> 1.25f
+            ZoyaState.SPEAKING -> 1.25f + smoothLevel * 0.65f
         },
-        animationSpec = tween(600),
+        animationSpec = tween(220),
         label = "orbAngularSpeed"
     )
 
@@ -361,23 +368,28 @@ fun ZoyaAuraCore(
             val lineColor = lineAccentState.value
             val haloColor = haloTintState.value
             val currentScale = scaleAnim.value
+            val voiceBoost = if (state == ZoyaState.LISTENING || state == ZoyaState.SPEAKING) {
+                smoothLevel * 0.11f
+            } else {
+                0f
+            }
 
-            val breathing = 1f + if (state == ZoyaState.SPEAKING) 0.03f * sin(pulse * 2f) else 0.01f * sin(pulse)
+            val breathing = 1f + voiceBoost + if (state == ZoyaState.SPEAKING) 0.025f * sin(pulse * 2f) else 0.01f * sin(pulse)
             val sphereRadius = size.minDimension * 0.34f * currentScale * breathing
 
-            // Ambient deep inner sphere glow
+            // Ambient deep inner sphere glow (expands smoothly with voice amplitude)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        haloColor.copy(alpha = 0.22f),
-                        lineColor.copy(alpha = 0.08f),
+                        haloColor.copy(alpha = (0.22f + smoothLevel * 0.24f).coerceAtMost(0.5f)),
+                        lineColor.copy(alpha = (0.08f + smoothLevel * 0.12f).coerceAtMost(0.24f)),
                         Color.Transparent
                     ),
                     center = center,
-                    radius = sphereRadius * 1.48f
+                    radius = sphereRadius * (1.48f + smoothLevel * 0.22f)
                 ),
                 center = center,
-                radius = sphereRadius * 1.48f
+                radius = sphereRadius * (1.48f + smoothLevel * 0.22f)
             )
 
             // Precompute trig for sphere rotation (Y-axis spin + slight X-axis axial tilt 16 deg)

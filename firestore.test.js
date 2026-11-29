@@ -10,6 +10,8 @@ let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_123";
 const BOB_UID = "bob_456";
+const ADMIN_UID = "jaber_admin_001";
+const ADMIN_EMAIL = "jabervai1013@gmail.com";
 
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
@@ -64,7 +66,6 @@ test("Authenticated owner: valid Kotlin create, partial update, list query, and 
 
   const memoriesCol = aliceDb.collection("users").doc(ALICE_UID).collection("memories");
 
-  // Mirror ZoyaBrainRepository create payload (NO @DocumentId `id` field)
   await assertSucceeds(
     memoriesCol.doc("mem_1").set({
       userId: ALICE_UID,
@@ -76,7 +77,6 @@ test("Authenticated owner: valid Kotlin create, partial update, list query, and 
     })
   );
 
-  // Voice-captured dislike payload
   await assertSucceeds(
     memoriesCol.doc("mem_2").set({
       userId: ALICE_UID,
@@ -88,11 +88,9 @@ test("Authenticated owner: valid Kotlin create, partial update, list query, and 
     })
   );
 
-  // Mirror Kotlin list query: collection("users").document(uid).collection("memories").orderBy("updatedAt", DESCENDING)
   await assertSucceeds(memoriesCol.orderBy("updatedAt", "desc").get());
   await assertSucceeds(memoriesCol.doc("mem_1").get());
 
-  // Mirror Kotlin partial update (mutable fields only; createdAt & userId preserved)
   await assertSucceeds(
     memoriesCol.doc("mem_1").update({
       category: "LIKE",
@@ -121,7 +119,6 @@ test("Validation guards: rejects @DocumentId field, ghost keys, immutable edits,
     })
   );
 
-  // Reject explicit `id` field matching @DocumentId exclusion
   await assertFails(
     memoriesCol.doc("mem_with_id").set({
       id: "mem_with_id",
@@ -134,7 +131,6 @@ test("Validation guards: rejects @DocumentId field, ghost keys, immutable edits,
     })
   );
 
-  // Reject ghost field
   await assertFails(
     memoriesCol.doc("mem_ghost").set({
       userId: ALICE_UID,
@@ -147,7 +143,6 @@ test("Validation guards: rejects @DocumentId field, ghost keys, immutable edits,
     })
   );
 
-  // Reject immutable createdAt modification
   await assertFails(
     memoriesCol.doc("mem_valid").update({
       createdAt: new Date(Date.now() - 500),
@@ -155,7 +150,6 @@ test("Validation guards: rejects @DocumentId field, ghost keys, immutable edits,
     })
   );
 
-  // Reject invalid category enum
   await assertFails(
     memoriesCol.doc("mem_bad_cat").set({
       userId: ALICE_UID,
@@ -167,7 +161,6 @@ test("Validation guards: rejects @DocumentId field, ghost keys, immutable edits,
     })
   );
 
-  // Reject oversized content (> 240 chars)
   await assertFails(
     memoriesCol.doc("mem_long").set({
       userId: ALICE_UID,
@@ -179,7 +172,6 @@ test("Validation guards: rejects @DocumentId field, ghost keys, immutable edits,
     })
   );
 
-  // Reject tampered future timestamp
   await assertFails(
     memoriesCol.doc("mem_future").set({
       userId: ALICE_UID,
@@ -227,4 +219,156 @@ test("Cross-user isolation: Alice cannot read, list, create, update, or delete B
     })
   );
   await assertFails(bobMemoriesCol.doc("bob_mem").delete());
+});
+
+// --- BROADCAST ANNOUNCEMENTS TESTS ---
+
+test("Announcements: unauthenticated users cannot read or write announcements", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertFails(unauthDb.collection("announcements").orderBy("createdAt", "desc").limit(30).get());
+  await assertFails(unauthDb.collection("announcements").doc("ann_1").get());
+  await assertFails(
+    unauthDb.collection("announcements").doc("ann_1").set({
+      title: "Fake update",
+      message: "Unauthorized",
+      category: "UPDATE",
+      authorUid: ADMIN_UID,
+      authorEmail: ADMIN_EMAIL,
+      createdAt: now,
+    })
+  );
+});
+
+test("Announcements: verified admin can publish and delete; signed-in users can read/list but never write or delete", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+
+  const created = new Date(Date.now() - 2000);
+
+  // Admin publishes valid Kotlin-aligned announcement payload (NO `id` field)
+  await assertSucceeds(
+    adminDb.collection("announcements").doc("ann_v16").set({
+      title: "Zoya v1.6 Update Ready",
+      message: "Voice ar microphone aro fast kora hoyeche!",
+      category: "UPDATE",
+      authorUid: ADMIN_UID,
+      authorEmail: ADMIN_EMAIL,
+      createdAt: created,
+    })
+  );
+
+  // Regular signed-in user CAN list & read (matches ZoyaNotificationRepository query)
+  await assertSucceeds(aliceDb.collection("announcements").orderBy("createdAt", "desc").limit(30).get());
+  await assertSucceeds(aliceDb.collection("announcements").doc("ann_v16").get());
+
+  // Regular user CANNOT create, update, or delete announcements
+  await assertFails(
+    aliceDb.collection("announcements").doc("ann_alice").set({
+      title: "Spam",
+      message: "Fake broadcast",
+      category: "ALERT",
+      authorUid: ALICE_UID,
+      authorEmail: ADMIN_EMAIL,
+      createdAt: created,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("announcements").doc("ann_v16").update({
+      title: "Tampered",
+    })
+  );
+  await assertFails(aliceDb.collection("announcements").doc("ann_v16").delete());
+
+  // Announcements are immutable even for admin (update denied)
+  await assertFails(
+    adminDb.collection("announcements").doc("ann_v16").update({
+      title: "Edited",
+    })
+  );
+
+  // Admin CAN delete old announcements
+  await assertSucceeds(adminDb.collection("announcements").doc("ann_v16").delete());
+});
+
+test("Announcements validation: rejects unverified admin, extra keys, bad category, oversized fields, and future timestamps", async () => {
+  const unverifiedAdminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: false,
+  }).firestore();
+
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+
+  const now = new Date(Date.now() - 1000);
+
+  await assertFails(
+    unverifiedAdminDb.collection("announcements").doc("ann_unverified").set({
+      title: "Update",
+      message: "Body",
+      category: "UPDATE",
+      authorUid: ADMIN_UID,
+      authorEmail: ADMIN_EMAIL,
+      createdAt: now,
+    })
+  );
+
+  // Extra `id` key rejected
+  await assertFails(
+    adminDb.collection("announcements").doc("ann_id").set({
+      id: "ann_id",
+      title: "Update",
+      message: "Body",
+      category: "UPDATE",
+      authorUid: ADMIN_UID,
+      authorEmail: ADMIN_EMAIL,
+      createdAt: now,
+    })
+  );
+
+  // Invalid category rejected
+  await assertFails(
+    adminDb.collection("announcements").doc("ann_cat").set({
+      title: "Update",
+      message: "Body",
+      category: "PROMO",
+      authorUid: ADMIN_UID,
+      authorEmail: ADMIN_EMAIL,
+      createdAt: now,
+    })
+  );
+
+  // Oversized message (> 500 chars) rejected
+  await assertFails(
+    adminDb.collection("announcements").doc("ann_big").set({
+      title: "Update",
+      message: "x".repeat(501),
+      category: "ANNOUNCEMENT",
+      authorUid: ADMIN_UID,
+      authorEmail: ADMIN_EMAIL,
+      createdAt: now,
+    })
+  );
+
+  // Tampered future timestamp rejected
+  await assertFails(
+    adminDb.collection("announcements").doc("ann_future").set({
+      title: "Future",
+      message: "Body",
+      category: "ALERT",
+      authorUid: ADMIN_UID,
+      authorEmail: ADMIN_EMAIL,
+      createdAt: new Date(Date.now() + 60000),
+    })
+  );
 });

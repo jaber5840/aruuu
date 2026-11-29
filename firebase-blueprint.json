@@ -35,12 +35,50 @@
         }
       },
       "required": ["userId", "category", "content", "source", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Broadcast update or announcement published by the developer (Jaber Sir) to all Zoya users.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short notification headline (1-100 characters)."
+        },
+        "message": {
+          "type": "string",
+          "description": "Announcement or update body text (1-500 characters)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["UPDATE", "ANNOUNCEMENT", "ALERT"],
+          "description": "Classification badge for the notification."
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Firebase UID of the admin who published the update."
+        },
+        "authorEmail": {
+          "type": "string",
+          "description": "Verified email address of the admin publisher."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the announcement was published."
+        }
+      },
+      "required": ["title", "message", "category", "authorUid", "authorEmail", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}/memories/{memoryId}": {
       "schema": { "$ref": "#/entities/BrainMemory" },
       "description": "User-scoped Zoya Brain memories storing Posondo (likes), Oposondo (dislikes), and personal facts."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Developer broadcast updates and notifications readable by all signed-in Zoya users and writable only by verified admin."
     }
   }
 }

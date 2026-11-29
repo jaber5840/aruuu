@@ -37,6 +37,11 @@
             android:foregroundServiceType="microphone" />
 
         <service
+            android:name=".notifications.AnnouncementSyncJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
+        <service
             android:name=".accessibility.ZoyaAccessibilityService"
             android:label="Zoya Automation Service"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
